@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import {
   AmbientLight, Box3, BufferAttribute, BufferGeometry, Color as ThreeColor,
   DirectionalLight, DoubleSide, EdgesGeometry, Group, LineBasicMaterial, LineSegments,
-  Mesh, MeshStandardMaterial, OrthographicCamera, Plane, PlaneGeometry, Raycaster, Scene,
-  ShaderMaterial, SRGBColorSpace, Vector2, Vector3, WebGLRenderer, BoxGeometry,
+  Mesh, MeshBasicMaterial, MeshStandardMaterial, OrthographicCamera, Plane, PlaneGeometry, Raycaster, Scene,
+  ShaderMaterial, SRGBColorSpace, Texture, Vector2, Vector3, WebGLRenderer, BoxGeometry,
 } from 'three';
 import { CHUNK_SIZE, height, type Bounds, type Point, type Profile, type Tool, type VoxelModel } from './core/model.ts';
 import { isSelectionTool, type SelectionOverlay } from './core/selection.ts';
 import type { DisplayMesh } from './core/edit-mesh.ts';
 import type { PrintMesh } from './core/print.ts';
+import type { ReferenceImage } from './referenceImage.ts';
 import { SelectionDisplay } from './SelectionDisplay.ts';
 
 export type CameraMode = 'flat' | 'isometric' | '3d';
@@ -35,6 +36,9 @@ type ViewportProps = {
   onStroke?: StrokeHandler;
   onSelectionStroke?: SelectionStrokeHandler;
   selection?: SelectionOverlay;
+  reference?: ReferenceImage;
+  movingReference?: boolean;
+  onReferenceMove?: (x: number, y: number) => void;
   onHover?: (target?: Target) => void;
   onZoom?: (zoom: number) => void;
 };
@@ -145,8 +149,17 @@ export function Viewport(props: ViewportProps) {
     const grid = new Mesh(new PlaneGeometry(2, 2), gridMaterial());
     grid.visible = false;
     scene.add(grid);
+    const reference = props.kind === 'workspace' ? new Mesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({
+      side: DoubleSide, transparent: true, depthWrite: false,
+    })) : undefined;
+    if (reference) {
+      reference.visible = false;
+      scene.add(reference);
+    }
     const unit = new BoxGeometry(1, 1, 1);
-    const hover = new LineSegments(new EdgesGeometry(unit), new LineBasicMaterial({ color: '#7137f0', depthTest: false }));
+    const hover = new LineSegments(new EdgesGeometry(unit), new LineBasicMaterial({
+      color: '#7137f0', transparent: true, depthTest: false, depthWrite: false,
+    }));
     unit.dispose();
     hover.renderOrder = 10;
     hover.visible = false;
@@ -179,7 +192,8 @@ export function Viewport(props: ViewportProps) {
     let disposed = false;
     type PointerDrag = { id: number; x: number; y: number; alt: boolean };
     type SelectionDrag = { kind: 'selection'; start: Point; world: Vector3; pitch: number };
-    let drag: (PointerDrag & ({ kind: 'draw' | 'pan' | 'orbit' } | SelectionDrag)) | undefined;
+    type ReferenceDrag = { kind: 'reference'; image: HTMLImageElement; offsetX: number; offsetY: number };
+    let drag: (PointerDrag & ({ kind: 'draw' | 'pan' | 'orbit' } | SelectionDrag | ReferenceDrag)) | undefined;
 
     const invalidate = () => {
       if (!frame && !disposed) frame = requestAnimationFrame(() => {
@@ -237,6 +251,17 @@ export function Viewport(props: ViewportProps) {
         center.set((bounds.minX + bounds.maxX + 1) * profile.pitch / 2,
           (bounds.minY + bounds.maxY + 1) * profile.pitch / 2, sizeZ / 2);
       } else center.set(0, 0, 0);
+      if (reference?.visible) {
+        const { position, scale } = reference;
+        const min = new Vector3(position.x - scale.x / 2, position.y - scale.y / 2, position.z);
+        const max = new Vector3(position.x + scale.x / 2, position.y + scale.y / 2, position.z);
+        if (bounds) box.setFromCenterAndSize(center, new Vector3(sizeX, sizeY, sizeZ)).expandByPoint(min).expandByPoint(max);
+        else box.set(min, max);
+        box.getCenter(center);
+        sizeX = box.max.x - box.min.x;
+        sizeY = box.max.y - box.min.y;
+        sizeZ = box.max.z - box.min.z;
+      }
       const aspect = width / viewHeight;
       const padding = latest.current.kind === 'print' ? 1.16 : 1.25;
       span = Math.max((sizeX + sizeY * (mode === 'flat' ? 0 : 0.18)) / aspect, sizeY + sizeZ, 12) * padding;
@@ -258,6 +283,30 @@ export function Viewport(props: ViewportProps) {
       mesh.position.set(data.origin[0], data.origin[1], 0);
       objects.add(mesh);
       canvasMeshes.set(id, { mesh, data });
+    }
+
+    function syncReference({ reference: next, activeLayer, bounds, profile }: ViewportProps) {
+      if (!reference) return;
+      const { material } = reference;
+      if (material.map?.image !== next?.image) {
+        material.map?.dispose();
+        material.map = null;
+        if (next) {
+          material.map = new Texture(next.image);
+          material.map.colorSpace = SRGBColorSpace;
+          material.map.needsUpdate = true;
+        }
+        material.needsUpdate = true;
+      }
+      reference.visible = Boolean(next);
+      if (!next) return;
+      const layers = Math.min(bounds?.height ?? 0, activeLayer ?? Infinity);
+      const above = next.placement === 'above' && layers > 0;
+      const z = above ? layers * profile.layer + 0.01 : -0.025;
+      reference.position.set(next.x, next.y, z);
+      reference.scale.set(next.width * next.scale / 100, next.height * next.scale / 100, 1);
+      reference.renderOrder = above ? 1 : -1;
+      material.opacity = next.opacity / 100;
     }
 
     function sync() {
@@ -283,6 +332,7 @@ export function Viewport(props: ViewportProps) {
       grid.material.uniforms.pitch.value = next.profile.pitch;
       grid.material.uniforms.offset.value.set(center.x % (next.profile.pitch * 5), center.y % (next.profile.pitch * 5));
       selection?.sync(next.selection, next.profile.pitch, next.profile.layer, next.activeLayer, colors.hover);
+      syncReference(next);
       if (next.mode !== mode) {
         mode = next.mode;
         yaw = -0.98;
@@ -309,6 +359,14 @@ export function Viewport(props: ViewportProps) {
       if (!pointRay(event).intersectPlane(dragPlane, dragHit)) return;
       return { x: active.start.x + Math.round((dragHit.x - active.world.x) / active.pitch),
         y: active.start.y + Math.round((dragHit.y - active.world.y) / active.pitch), z: active.start.z };
+    }
+
+    function moveReference(event: PointerEvent, active: ReferenceDrag) {
+      const current = latest.current;
+      if (!current.movingReference || current.reference?.image !== active.image) return;
+      if (pointRay(event).intersectPlane(dragPlane, dragHit)) {
+        current.onReferenceMove?.(dragHit.x + active.offsetX, dragHit.y + active.offsetY);
+      }
     }
 
     function pick(event: PointerEvent): Target | undefined {
@@ -371,6 +429,16 @@ export function Viewport(props: ViewportProps) {
         : kind === 'print' || (mode === '3d' && (event.altKey || orbitTool)) ? 'orbit' : 'draw';
       event.preventDefault();
       const gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, alt: event.button === 2 };
+      const guide = latest.current.reference;
+      if (action === 'draw' && guide && reference?.visible && latest.current.movingReference) {
+        if (event.button !== 0) return;
+        dragPlane.constant = -reference.position.z;
+        if (!pointRay(event).intersectPlane(dragPlane, dragHit)) return;
+        canvas.setPointerCapture(event.pointerId);
+        drag = { ...gesture, kind: 'reference', image: guide.image, offsetX: guide.x - dragHit.x, offsetY: guide.y - dragHit.y };
+        showTarget();
+        return;
+      }
       if (action === 'draw' && (isSelectionTool(tool) || tool === 'move')) {
         if (event.button !== 0) return;
         const start = pick(event);
@@ -410,6 +478,10 @@ export function Viewport(props: ViewportProps) {
         syncCamera();
       } else if (drag?.kind === 'selection') {
         latest.current.onSelectionStroke?.('move', selectionPoint(event, drag));
+      } else if (drag?.kind === 'reference') {
+        moveReference(event, drag);
+      } else if (latest.current.movingReference && !drag) {
+        showTarget();
       } else if (latest.current.kind === 'workspace') {
         const target = pick(event);
         if (drag?.kind === 'draw') latest.current.onStroke?.('move', target, drag.alt);
@@ -424,6 +496,7 @@ export function Viewport(props: ViewportProps) {
         if (event.type === 'pointerup') latest.current.onSelectionStroke?.('finish', selectionPoint(event, drag));
         else latest.current.onSelectionStroke?.('cancel');
       }
+      if (drag.kind === 'reference' && event.type === 'pointerup') moveReference(event, drag);
       drag = undefined;
       if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
     }
@@ -464,6 +537,11 @@ export function Viewport(props: ViewportProps) {
       grid.material.dispose();
       hover.geometry.dispose();
       hover.material.dispose();
+      if (reference) {
+        reference.geometry.dispose();
+        reference.material.map?.dispose();
+        reference.material.dispose();
+      }
       selection?.dispose();
       material.dispose();
       renderer.dispose();

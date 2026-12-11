@@ -15,6 +15,7 @@
       "title": "Edigraph",
       "width": 1360,
       "height": 900,
+      "dragDropEnabled": false,
       "minWidth": 740,
       "minHeight": 640
     }],

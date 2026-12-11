@@ -14,11 +14,13 @@ import { openNativeProject, saveBytes } from './files.ts';
 import { PrintPanel } from './panels/PrintPanel.tsx';
 import { Panel } from './components/Panel.tsx';
 import type { ProfileChange } from './panels/ProfileForm.tsx';
+import { ReferenceImageControls } from './panels/ReferenceImageControls.tsx';
 import { SelectionActions, SelectionOptions } from './panels/SelectionPanel.tsx';
 import { ToolDock, toolForKey } from './panels/ToolDock.tsx';
 import { TopBar } from './panels/TopBar.tsx';
 import { ViewControls } from './panels/ViewControls.tsx';
 import { Workspace } from './panels/Workspace.tsx';
+import { readReferenceImage, type ReferenceImage } from './referenceImage.ts';
 import { ThemeContext } from './ThemeContext.ts';
 import { useVoxelSelection } from './useVoxelSelection.ts';
 import type { CameraMode, Target } from './Viewport.tsx';
@@ -75,6 +77,8 @@ export function App() {
   const [activeLayer, setActiveLayer] = useState<number | null>(null);
   const [grid, setGrid] = useState(true);
   const [orbitTool, setOrbitTool] = useState(false);
+  const [reference, setReference] = useState<ReferenceImage>();
+  const [movingReference, setMovingReference] = useState(false);
   const [fit, setFit] = useState(0);
   const [printFit, setPrintFit] = useState(0);
   const [full, setFull] = useState(emptyMeshes);
@@ -83,6 +87,7 @@ export function App() {
   const [status, setStatus] = useState('');
   const [exporting, setExporting] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const referenceRequest = useRef(0);
   const editWorker = useRef<Worker | null>(null);
   const printWorker = useRef<Worker | null>(null);
   const editFrame = useRef(0);
@@ -126,7 +131,7 @@ export function App() {
 
   const selection = useVoxelSelection({
     model: model.current, tool,
-    onMove: () => { setTool('move'); setOrbitTool(false); },
+    onMove: () => { setTool('move'); setOrbitTool(false); setMovingReference(false); },
     onEdit: (chunks, placed) => {
       patchMeshes(chunks);
       if (placed && activeLayer !== null) {
@@ -201,6 +206,7 @@ export function App() {
 
   function replaceProject(project: Project) {
     selection.clear();
+    removeReference();
     generation.current++;
     cancelAnimationFrame(editFrame.current);
     editFrame.current = 0;
@@ -232,6 +238,7 @@ export function App() {
     else if (next !== 'move') selection.clear();
     setTool(next);
     setOrbitTool(false);
+    setMovingReference(false);
   }
 
   function applyStroke(phase: 'start' | 'move' | 'finish', target?: Target, alternate = false) {
@@ -329,6 +336,23 @@ export function App() {
     try { replaceProject(readProject(await file.text())); }
     catch (error) { setStatus(error instanceof Error ? error.message : 'Could not open the project.'); }
   }
+  async function loadReference(file: File) {
+    const request = ++referenceRequest.current;
+    try {
+      const next = await readReferenceImage(file, bounds, profile.pitch);
+      if (request !== referenceRequest.current) return;
+      setReference(next);
+      setMovingReference(false);
+      setFit(value => value + 1);
+    } catch {
+      if (request === referenceRequest.current) setStatus(`Could not open reference image “${file.name}”.`);
+    }
+  }
+  function removeReference() {
+    referenceRequest.current++;
+    setReference(undefined);
+    setMovingReference(false);
+  }
   function exportFile(format: ModelFormat) {
     if (!bounds || !printWorker.current || exporting) return;
     setExporting(true);
@@ -360,6 +384,10 @@ export function App() {
           if (!event.repeat) selection.paste();
         }
       } else if (!event.altKey) {
+        if (key === 'escape' && movingReference) {
+          setMovingReference(false);
+          return;
+        }
         if (key === 'escape') selection.cancel();
         if (key === 'enter' && selection.pasting) {
           event.preventDefault();
@@ -396,8 +424,18 @@ export function App() {
     else workspaceOptions = options;
   }
   const selectionActions = <SelectionActions selection={selection} moving={tool === 'move' && !orbitTool} onMove={() => chooseTool('move')} />;
+  const referenceControls = <ReferenceImageControls reference={reference} moving={movingReference}
+    onToggleMove={() => { setMovingReference(value => !value); setOrbitTool(false); }}
+    onLoad={file => void loadReference(file)}
+    onAdjust={settings => setReference(value => value && { ...value, ...settings })} onRemove={removeReference} />;
 
-  return <ThemeContext.Provider value={appearance.theme}><main className="app">
+  return <ThemeContext.Provider value={appearance.theme}><main className="app"
+    onDragOver={event => {
+      if (event.defaultPrevented || !event.dataTransfer.types.includes('Files')) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'none';
+    }}
+    onDrop={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }}>
     <TopBar name={name} onRename={setName} saved={savedKey === documentKey}
       onNew={newProject} onOpen={() => void loadProject()} onSave={() => void saveProject()}
       canUndo={model.current.canUndo || selection.pasting} canRedo={model.current.canRedo} onUndo={undo} onRedo={redo}
@@ -408,9 +446,13 @@ export function App() {
       colorMode: profile.colorMode, palette, slots, onSlot: setSlot, onSwap: swapColors, onAddColor: addColor,
     }} />
     <Workspace scene={scene} name={name} full={full} sliced={sliced} mode={mode} activeLayer={activeLayer}
-      grid={grid} onGrid={() => setGrid(value => !value)} orbitTool={orbitTool} onOrbitTool={() => setOrbitTool(value => !value)}
+      grid={grid} onGrid={() => setGrid(value => !value)} orbitTool={orbitTool}
+      onOrbitTool={() => { setOrbitTool(value => !value); setMovingReference(false); }}
       fit={fit} onFit={() => setFit(value => value + 1)} onStroke={applyStroke} onSelectionStroke={selection.onStroke}
       selection={selection.overlay} selectionOptions={workspaceOptions} selectionActions={selectionActions}
+      reference={reference} movingReference={movingReference} referenceControls={referenceControls}
+      onLoadReference={file => void loadReference(file)}
+      onReferenceMove={(x, y) => setReference(value => value && { ...value, x, y })}
       tool={tool} slots={slots} viewControls={viewControls} />
     <PrintPanel scene={scene} chunks={full} exact={exact} error={printError} fit={printFit}
       onResetCamera={() => setPrintFit(value => value + 1)} onProfile={adjustProfile} />

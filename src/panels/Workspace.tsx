@@ -5,6 +5,7 @@ import { Panel } from '../components/Panel.tsx';
 import { colorAt, type Color, type Tool } from '../core/model.ts';
 import type { DisplayMesh } from '../core/edit-mesh.ts';
 import { isSelectionTool, type SelectionOverlay } from '../core/selection.ts';
+import type { ReferenceImage } from '../referenceImage.ts';
 import { useTheme } from '../ThemeContext.ts';
 import { Viewport, type CameraMode, type SceneProps, type SelectionStrokeHandler, type StrokeHandler, type Target } from '../Viewport.tsx';
 import { hexLabel } from './Palette.tsx';
@@ -52,24 +53,40 @@ function ArcadeHint({ orbit }: { orbit: boolean }) {
 }
 
 export function Workspace({ scene, name, full, sliced, mode, activeLayer, grid, onGrid, orbitTool, onOrbitTool,
-  fit, onFit, onStroke, onSelectionStroke, selection, selectionOptions, selectionActions, tool, slots, viewControls }: {
+  fit, onFit, onStroke, onSelectionStroke, selection, selectionOptions, selectionActions,
+  reference, movingReference, onReferenceMove, onLoadReference, referenceControls, tool, slots, viewControls }: {
   scene: SceneProps; name: string; full: Map<string, DisplayMesh>; sliced: Map<string, DisplayMesh>;
   mode: CameraMode; activeLayer: number | null; grid: boolean; onGrid: () => void;
   orbitTool: boolean; onOrbitTool: () => void; fit: number; onFit: () => void; onStroke: StrokeHandler;
   onSelectionStroke: SelectionStrokeHandler; selection: SelectionOverlay; selectionOptions: ReactNode; selectionActions: ReactNode;
+  reference?: ReferenceImage; movingReference: boolean; onReferenceMove: (x: number, y: number) => void; referenceControls: ReactNode;
+  onLoadReference: (file: File) => void;
   tool: Tool; slots: [Color, Color]; viewControls: ReactNode;
 }) {
   const theme = useTheme();
   const [zoom, setZoom] = useState(100);
   const [hover, setHover] = useState<Target>();
+  const [dropping, setDropping] = useState(false);
+
+  let panelClass = 'workspace';
+  let dropHint = null;
+  if (dropping) {
+    panelClass += ' reference-drop-active';
+    dropHint = <div className="reference-move-hint" role="status">Drop to load a reference image</div>;
+  }
 
   let chunks = full;
   if (activeLayer !== null) chunks = sliced;
   let stageClass = 'workspace-stage';
   if (tool === 'move' && selection.spans.length) stageClass += ' move-active';
   if (orbitTool) stageClass += ' orbit-active';
+  let referenceHint = null;
+  if (movingReference) {
+    stageClass += ' move-active';
+    referenceHint = <div className="reference-move-hint" role="status">Drag to move the reference image. Press Esc to finish.</div>;
+  }
   let empty = null;
-  if (!scene.bounds && tool === 'deposit') empty = <div className="empty-workspace">Click the canvas to deposit your first voxel.</div>;
+  if (!scene.bounds && !reference && tool === 'deposit') empty = <div className="empty-workspace">Click the canvas to deposit your first voxel.</div>;
   let hoverColor: Color | undefined;
   if (hover) hoverColor = colorAt(scene.model.get(hover.x, hover.y), hover.z);
 
@@ -95,14 +112,32 @@ export function Workspace({ scene, name, full, sliced, mode, activeLayer, grid, 
   }
   if (theme === 'workshop') footerExtras = <StatusCells tool={tool} slots={slots} />;
 
-  return <Panel className="workspace" title={`Viewport — ${name}`}>
+  return <Panel className={panelClass} title={`Viewport — ${name}`}
+    onDragOver={event => {
+      if (!event.dataTransfer.types.includes('Files')) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'copy';
+      setDropping(true);
+    }}
+    onDragLeave={event => {
+      if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setDropping(false);
+    }}
+    onDrop={event => {
+      if (!event.dataTransfer.types.includes('Files')) return;
+      event.preventDefault();
+      setDropping(false);
+      const file = event.dataTransfer.files[0];
+      if (file) onLoadReference(file);
+    }}>
     {toolbar}
     <div className="workspace-selection">{selectionOptions}{selectionActions}</div>
     <div className={stageClass}>
       <Viewport {...scene} kind="workspace" chunks={chunks} mode={mode} activeLayer={activeLayer} grid={grid} fit={fit}
         orbitTool={orbitTool} onStroke={onStroke} onSelectionStroke={onSelectionStroke} selection={selection}
+        reference={reference} movingReference={movingReference} onReferenceMove={onReferenceMove}
         onHover={setHover} onZoom={setZoom} />
       {empty}
+      {dropHint ?? referenceHint}
       <CursorChip hover={hover} color={hoverColor} />
       {stageOverlay}
       {overlayHint}
@@ -110,6 +145,7 @@ export function Workspace({ scene, name, full, sliced, mode, activeLayer, grid, 
     <footer className="workspace-footer">
       <button className="fit-button" onClick={onFit}><IconZoomScan size={15} />Fit</button>
       <IconButton label="Toggle grid (G)" active={grid} onClick={onGrid}><IconGrid3x3 size={15} /></IconButton>
+      {referenceControls}
       <span className="zoom-label"><span className="zoom-caption">Zoom </span>{zoom}%</span>
       {footerOrbit}
       {footerExtras}

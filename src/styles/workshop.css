@@ -119,6 +119,8 @@
   & .workspace-footer > * { display: flex; align-items: center; padding: 0 12px; border-right: 1px solid var(--rule); }
   & .workspace-footer > :last-child { border-right: 0; }
   & .workspace-footer .icon-button { width: 36px; padding: 0; }
+  & .workspace-footer > .reference-controls { padding: 0; }
+  & .reference-controls .icon-button + .icon-button { border-left: 1px solid var(--rule); }
   & .fit-button:hover { background: var(--hover); }
   & .status-swatch { outline: 1px solid var(--rule); }
 
