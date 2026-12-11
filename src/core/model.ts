@@ -3,7 +3,7 @@ import { readFeatures, type FeatureTool, type PrintFeature } from './features.ts
 export type Color = `#${string}`;
 export type DrawingTool = 'paint' | 'deposit' | 'erase' | 'crush' | 'fill' | 'pick';
 export type SelectionTool = 'box-select' | 'lasso-select';
-export type Tool = DrawingTool | SelectionTool | FeatureTool | 'move';
+export type Tool = DrawingTool | SelectionTool | FeatureTool | 'cursor' | 'move';
 export type Run = { count: number; color: Color };
 export type Column = readonly Run[];
 export type Cell = { x: number; y: number; runs: Column };

@@ -265,7 +265,7 @@ export function App() {
       lastStroke.current = undefined;
       return;
     }
-    if (isSelectionTool(tool) || isFeatureTool(tool) || tool === 'move') return;
+    if (isSelectionTool(tool) || isFeatureTool(tool) || tool === 'move' || tool === 'cursor') return;
     if (phase === 'start') {
       stroke.current.clear();
       lastStroke.current = undefined;

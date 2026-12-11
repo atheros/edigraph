@@ -194,6 +194,7 @@ export function Viewport(props: ViewportProps) {
     let lastExact: PrintMesh | undefined;
     let lastFeatures: FeatureEditing | undefined;
     let lastFeatureAppearance = '';
+    let lastTool: Tool | undefined;
     let mode: CameraMode = props.mode;
     let appearance = '';
     let colors = readTokens(element);
@@ -377,6 +378,8 @@ export function Viewport(props: ViewportProps) {
       featureDisplay?.syncBacking(nextFeatures && next.backing, next.profile.baseColor);
       if (!nextFeatures) canvas.style.cursor = '';
       if (isFeatureTool(next.tool)) hover.visible = false;
+      if (next.tool === 'cursor' && lastTool !== 'cursor') showTarget();
+      lastTool = next.tool;
       syncReference(next);
       if (next.mode !== mode) {
         mode = next.mode;
@@ -505,6 +508,7 @@ export function Viewport(props: ViewportProps) {
         showTarget();
         return;
       }
+      if (action === 'draw' && tool === 'cursor') return;
       if (action === 'draw' && isFeatureTool(tool)) {
         const editing = latest.current.featureEditing;
         if (event.button !== 0 || !editing) return;
@@ -572,7 +576,7 @@ export function Viewport(props: ViewportProps) {
         showTarget();
       } else if (latest.current.movingReference && !drag) {
         showTarget();
-      } else if (latest.current.kind === 'workspace') {
+      } else if (latest.current.kind === 'workspace' && latest.current.tool !== 'cursor') {
         const target = pick(event);
         if (drag?.kind === 'draw') latest.current.onStroke?.('move', target, drag.alt);
         showTarget(target);

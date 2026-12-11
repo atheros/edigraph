@@ -190,7 +190,7 @@
   & .notice { border-radius: 10px; background: var(--ink-strong); color: var(--bg); box-shadow: var(--pop-shadow); }
 }
 
-@media (max-height: 760px) {
+@media (max-height: 820px) {
   [data-theme="darkroom"] .tool-grid { gap: 3px; }
   [data-theme="darkroom"] .tool-tile { height: 34px; }
 }

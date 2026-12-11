@@ -27,7 +27,9 @@ function CursorChip({ hover, color }: { hover?: Target; color?: Color }) {
 
 /** Workshop's status cells: active tool and the colors on each mouse button. */
 function StatusCells({ tool, slots }: { tool: Tool; slots: [Color, Color] }) {
-  if (isSelectionTool(tool) || isFeatureTool(tool) || tool === 'move') return <span className="status-cell">Tool {toolLabel(tool)}</span>;
+  if (isSelectionTool(tool) || isFeatureTool(tool) || tool === 'move' || tool === 'cursor') {
+    return <span className="status-cell">Tool {toolLabel(tool)}</span>;
+  }
   return <>
     <span className="status-cell">Tool {toolLabel(tool)}</span>
     {slots.map((color, index) => <span key={index} className="status-cell">
@@ -39,7 +41,8 @@ function StatusCells({ tool, slots }: { tool: Tool; slots: [Color, Color] }) {
 function DarkroomHint({ orbit, tool }: { orbit: boolean; tool: Tool }) {
   let orbitHint = null;
   if (orbit) orbitHint = <span><kbd>Alt</kbd> + drag to orbit</span>;
-  let mouseHint = <><span><kbd>LMB</kbd> color 1</span><span><kbd>RMB</kbd> color 2</span></>;
+  let mouseHint: ReactNode = <><span><kbd>LMB</kbd> color 1</span><span><kbd>RMB</kbd> color 2</span></>;
+  if (tool === 'cursor') mouseHint = null;
   if (isSelectionTool(tool) || isFeatureTool(tool)) mouseHint = <span><kbd>LMB</kbd> select</span>;
   if (tool === 'move') mouseHint = <span><kbd>LMB</kbd> move</span>;
   return <div className="workspace-hint" aria-hidden="true">
@@ -82,6 +85,7 @@ export function Workspace({ scene, name, full, sliced, mode, activeLayer, grid, 
   let chunks = full;
   if (activeLayer !== null) chunks = sliced;
   let stageClass = 'workspace-stage';
+  if (tool === 'cursor') stageClass += ' cursor-active';
   if (tool === 'move' && selection.spans.length) stageClass += ' move-active';
   if (orbitTool) stageClass += ' orbit-active';
   let referenceHint = null;

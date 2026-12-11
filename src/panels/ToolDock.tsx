@@ -1,6 +1,7 @@
 import type { ComponentType, ReactNode } from 'react';
 import {
-  IconArrowsMove, IconBrush, IconBucketDroplet, IconColorPicker, IconCube, IconHammer, IconKey, IconLasso, IconMagnet, IconMarquee, IconPick,
+  IconArrowsMove, IconBrush, IconBucketDroplet, IconColorPicker, IconCube, IconHammer, IconKey, IconLasso, IconMagnet,
+  IconMarquee, IconPick, IconPointer,
 } from '@tabler/icons-react';
 import { Panel } from '../components/Panel.tsx';
 import type { Tool } from '../core/model.ts';
@@ -9,15 +10,16 @@ import { Palette, type PaletteProps } from './Palette.tsx';
 type ToolInfo = { id: Tool; label: string; Icon: ComponentType<{ size?: number; stroke?: number }>; key: string; description: string };
 
 export const TOOLS: readonly ToolInfo[] = [
+  { id: 'cursor', label: 'Cursor', Icon: IconPointer, key: 'V', description: 'leave the workspace in a neutral mode' },
+  { id: 'move', label: 'Move', Icon: IconArrowsMove, key: 'M', description: 'drag selected voxels across the workspace' },
+  { id: 'box-select', label: 'Box Select', Icon: IconMarquee, key: 'S', description: 'drag a rectangle to select voxels' },
+  { id: 'lasso-select', label: 'Lasso', Icon: IconLasso, key: 'L', description: 'draw a freehand outline to select voxels' },
   { id: 'paint', label: 'Paint', Icon: IconBrush, key: 'B', description: 'recolor the voxel under the cursor' },
   { id: 'deposit', label: 'Deposit', Icon: IconCube, key: 'D', description: 'add a voxel on top' },
   { id: 'erase', label: 'Erase', Icon: IconHammer, key: 'E', description: 'remove one voxel' },
   { id: 'crush', label: 'Crush', Icon: IconPick, key: 'C', description: 'clear the whole column' },
   { id: 'fill', label: 'Fill', Icon: IconBucketDroplet, key: 'F', description: 'flood fill at the clicked height' },
   { id: 'pick', label: 'Pick', Icon: IconColorPicker, key: 'I', description: 'sample a voxel color' },
-  { id: 'box-select', label: 'Box Select', Icon: IconMarquee, key: 'S', description: 'drag a rectangle to select voxels' },
-  { id: 'lasso-select', label: 'Lasso', Icon: IconLasso, key: 'L', description: 'draw a freehand outline to select voxels' },
-  { id: 'move', label: 'Move', Icon: IconArrowsMove, key: 'M', description: 'drag selected voxels across the workspace' },
   { id: 'magnet', label: 'Magnet', Icon: IconMagnet, key: 'N', description: 'carve a magnet pocket under the base' },
   { id: 'keychain', label: 'Keychain', Icon: IconKey, key: 'K', description: 'attach a loop for a split ring' },
 ];

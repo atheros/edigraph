@@ -6,7 +6,7 @@ Edigraph is a desktop editor for printable pixel-art reliefs. The [revised tree]
 
 ## Drawing tools
 
-Use a narrow two-column tool panel. Order the rows left to right as **Paint / Deposit**, **Erase / Crush**, and **Fill / Pick**. Each tool acts on the voxel under the cursor. Show a hover highlight for the edit the tool will make.
+In two-column layouts, order the tools as **Cursor / Move**, **Box Select / Lasso**, **Paint / Deposit**, **Erase / Crush**, **Fill / Pick**, and **Magnet / Keychain**. Each drawing tool acts on the voxel under the cursor. Show a hover highlight for the edit the tool will make.
 
 | Tool | Icon | Behavior |
 | --- | --- | --- |
@@ -20,6 +20,8 @@ Use a narrow two-column tool panel. Order the rows left to right as **Paint / De
 Start a new document with Deposit selected so the user can draw immediately. Show the targeted cell and height before applying a stroke. Apply height changes once per XY cell per stroke, and make each stroke one undo step.
 
 ## Selection tools
+
+Cursor (**V**, `pointer`) is a neutral mode. Clicking or dragging the canvas leaves the model alone while pan, orbit, and zoom still work.
 
 Box Select (**S**, `marquee`) and Lasso (**L**, `lasso`) trace a footprint on the XY plane. By default they select one layer at the drag's starting height. Limited depth counts downward, including the starting layer. All Layers includes every occupied layer in the footprint. In Arcade, the Selection panel sits between Tools and Palette. In Workshop and Darkroom the options appear in a bar above the canvas.
 

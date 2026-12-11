@@ -1,0 +1,133 @@
+import { IconPlus, IconTrash } from '@tabler/icons-react';
+import { IconButton } from '../components/IconButton.tsx';
+import { NumberField } from '../components/NumberField.tsx';
+import type { CenterAxis, FeatureTool, KeychainLoop, MagnetPocket, PrintFeature } from '../core/features.ts';
+
+function MagnetFields({ feature, onChange }: { feature: MagnetPocket; onChange: (feature: MagnetPocket) => void }) {
+  function changeShape(shape: MagnetPocket['shape']) {
+    const { id, x, y, depth } = feature;
+    if (shape === 'rectangle' && feature.shape === 'round') {
+      onChange({ id, x, y, depth, kind: 'magnet', shape, width: feature.diameter, length: feature.diameter });
+    } else if (shape === 'round' && feature.shape === 'rectangle') {
+      onChange({ id, x, y, depth, kind: 'magnet', shape, diameter: Math.min(feature.width, feature.length) });
+    }
+  }
+  let size;
+  if (feature.shape === 'round') {
+    const round = feature;
+    size = <NumberField label="Diameter" value={round.diameter} min={0.01} commitOnBlur
+      onChange={diameter => onChange({ ...round, diameter })} />;
+  } else {
+    const rectangle = feature;
+    size = <>
+      <NumberField label="Width" value={rectangle.width} min={0.01} commitOnBlur onChange={width => onChange({ ...rectangle, width })} />
+      <NumberField label="Length" value={rectangle.length} min={0.01} commitOnBlur onChange={length => onChange({ ...rectangle, length })} />
+    </>;
+  }
+  return <>
+    <label className="feature-select">Shape <select value={feature.shape}
+      onChange={event => changeShape(event.currentTarget.value as MagnetPocket['shape'])}>
+      <option value="round">Round</option><option value="rectangle">Rectangle</option>
+    </select></label>
+    {size}
+    <NumberField label="Depth" value={feature.depth} min={0.01} commitOnBlur onChange={depth => onChange({ ...feature, depth })} />
+  </>;
+}
+
+function KeychainFields({ feature, rotationPreview, onPreview, onChange }: {
+  feature: KeychainLoop; rotationPreview?: number; onPreview: (feature?: KeychainLoop) => void; onChange: (feature: KeychainLoop) => void;
+}) {
+  const { id, x, y, diameter, frame, rotation } = feature;
+  const angle = rotationPreview ?? rotation ?? 0;
+  function changeShape(shape: string) {
+    const anchor = { id, x, y, diameter, frame, rotation, kind: 'keychain' as const };
+    if (shape === 'slot') onChange({ ...anchor, shape, length: Math.min(10000, diameter * 2) });
+    else onChange({ ...anchor, shape: 'round' });
+  }
+  function commitRotation(value: number) {
+    if (value !== (rotation ?? 0)) onChange({ ...feature, rotation: value });
+    else onPreview();
+  }
+  function finishSlider() {
+    if (rotationPreview !== undefined) commitRotation(rotationPreview);
+  }
+  let opening = <NumberField label="Hole diameter" value={diameter} min={0.01} commitOnBlur
+    onChange={diameter => onChange({ ...feature, diameter })} />;
+  if (feature.shape === 'slot') {
+    const slot = feature;
+    opening = <>
+      <NumberField label="Slot width" min={0.01} value={diameter} commitOnBlur
+        onChange={diameter => onChange({ ...slot, diameter, length: Math.max(slot.length, diameter) })} />
+      <NumberField label="Slot length" min={diameter} value={slot.length} commitOnBlur
+        onChange={length => onChange({ ...slot, length })} />
+    </>;
+  }
+  return <>
+    <label className="feature-select">Opening <select value={feature.shape ?? 'round'}
+      onChange={event => changeShape(event.currentTarget.value)}>
+      <option value="round">Hole</option><option value="slot">Slot</option>
+    </select></label>
+    {opening}
+    <NumberField label="Frame width" value={frame} min={0.01} commitOnBlur
+      onChange={frame => onChange({ ...feature, frame })} />
+    <div className="feature-rotation">
+      <NumberField label="Rotation" value={angle} max={360} unit="°" commitOnBlur onChange={commitRotation} />
+      <input aria-label="Rotation slider" type="range" min={0} max={360} step={0.1} value={angle}
+        onChange={event => onPreview({ ...feature, rotation: event.currentTarget.valueAsNumber })}
+        onPointerUp={finishSlider}
+        onPointerCancel={() => onPreview()}
+        onKeyUp={finishSlider} onBlur={finishSlider} />
+    </div>
+  </>;
+}
+
+export function FeaturePanel({ tool, features, selected, placing, available, unavailableHint, rotationPreview,
+  onAdd, onSelect, onChange, onDelete, onCenter, onPreview }: {
+  tool: FeatureTool; features: readonly PrintFeature[]; selected?: PrintFeature; placing: boolean; available: boolean;
+  unavailableHint: string; rotationPreview?: number; onAdd: () => void; onSelect: (id?: string) => void;
+  onChange: (feature: PrintFeature) => void; onDelete: () => void;
+  onCenter: (axis: CenterAxis) => void; onPreview: (feature?: KeychainLoop) => void;
+}) {
+  const label = tool === 'magnet' ? 'Magnet' : 'Keychain loop';
+  let addLabel = tool === 'magnet' ? 'Add magnet' : 'Add loop';
+  if (placing) addLabel = 'Cancel placement';
+  let hint = '';
+  if (!available) hint = unavailableHint;
+  else if (placing) hint = tool === 'magnet' ? 'Click inside the base to place a magnet.' : 'Click the base edge to place a loop.';
+  else if (features.length) hint = 'Drag a feature to move it.';
+  let picker = null;
+  if (features.length) {
+    picker = <select aria-label={label} value={selected?.id ?? ''} onChange={event => onSelect(event.currentTarget.value || undefined)}>
+      <option value="">Select a feature</option>
+      {features.map((feature, index) => <option key={feature.id} value={feature.id}>{label} {index + 1}</option>)}
+    </select>;
+  }
+  let fields = null;
+  if (selected?.kind === 'magnet') fields = <MagnetFields feature={selected} onChange={onChange} />;
+  if (selected?.kind === 'keychain') fields = <KeychainFields feature={selected} onChange={onChange}
+    rotationPreview={rotationPreview} onPreview={onPreview} />;
+  let selectedActions = null;
+  if (selected) {
+    let both = null;
+    if (selected.kind === 'magnet') both = <button type="button" onClick={() => onCenter('both')}>Center model</button>;
+    selectedActions = <>
+      <IconButton label={`Delete ${label.toLowerCase()}`} onClick={onDelete}><IconTrash size={16} /></IconButton>
+      <div className="feature-centering" role="group" aria-label="Center feature">
+        {both}
+        <button type="button" onClick={() => onCenter('x')}>Center horizontally</button>
+        <button type="button" onClick={() => onCenter('y')}>Center vertically</button>
+      </div>
+    </>;
+  }
+  return <section className="feature-panel" aria-label={`${label} properties`}>
+    <div className="feature-actions">
+      <button type="button" className="selection-place" disabled={!available && !placing} onClick={onAdd}>
+        <IconPlus size={16} aria-hidden="true" />{addLabel}
+      </button>
+      {picker}
+      {selectedActions}
+      <span className="feature-hint" role="status">{hint}</span>
+    </div>
+    {fields && <div className="feature-fields" key={selected?.id}>{fields}</div>}
+  </section>;
+}
