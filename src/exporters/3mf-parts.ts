@@ -29,5 +29,7 @@ export function write3mfParts(mesh: PrintMesh, title: string, palette: readonly 
   xml.push(`<object id="1" type="model" name="${escapedTitle}">`);
   writeMesh(xml, positions, indices, mesh.min);
   xml.push('</object>');
-  return package3mf(xml, 1, config.join(''));
+  return package3mf(xml, 1, [
+    { path: 'Metadata/Slic3r_PE_model.config', contentType: 'application/xml', text: config.join('') },
+  ]);
 }

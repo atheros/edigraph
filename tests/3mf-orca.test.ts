@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { strFromU8, unzipSync } from 'fflate';
+import { exampleProject } from '../src/core/model.ts';
+import { buildPrintMesh } from '../src/core/print.ts';
+import { write3mfOrca } from '../src/exporters/3mf-orca.ts';
+
+test('OrcaSlicer 3MF keeps the color parts aligned and assigns each to its matching filament', async () => {
+  const { cells, profile } = exampleProject();
+  const mesh = await buildPrintMesh(cells, profile, undefined, true);
+  const parts = mesh.parts;
+  assert.ok(parts && parts.length > 1);
+
+  const files = unzipSync(write3mfOrca(mesh, 'Tree & ornaments', [{ color: '#292631', name: 'Matte & "Dark"' }]));
+  const model = strFromU8(files['3D/3dmodel.model']);
+  const config = strFromU8(files['Metadata/model_settings.config']);
+  const settings = JSON.parse(strFromU8(files['Metadata/project_settings.config']));
+  const assemblyId = parts.length + 1;
+
+  assert.match(model, /unit="millimeter"/);
+  assert.deepEqual([...model.matchAll(/<item objectid="(\d+)"\/>/g)].map(match => Number(match[1])), [assemblyId]);
+  assert.ok(model.includes(`<object id="${assemblyId}" type="model" name="Tree &amp; ornaments"><components>`));
+  const meshes = [...model.matchAll(/<object id="(\d+)"[^>]*><mesh>(.*?)<\/mesh><\/object>/g)];
+  const components = [...model.matchAll(/<component objectid="(\d+)"\/>/g)].map(match => Number(match[1]));
+  const assignments = [...config.matchAll(/<part id="(\d+)" subtype="normal_part"><metadata key="name" value="([^"]*)"\/><metadata key="extruder" value="(\d+)"\/>/g)];
+  assert.equal(meshes.length, parts.length);
+  assert.equal(components.length, parts.length);
+  assert.equal(assignments.length, parts.length);
+  assert.ok(config.includes(`<metadata key="object_id" value="${assemblyId}"/>`));
+  assert.equal(settings.filament_colour.length, parts.length);
+  assert.equal(settings.filament_settings_id.length, parts.length);
+
+  for (const [index, part] of parts.entries()) {
+    const [, id, name, extruder] = assignments[index];
+    const slot = index + 1;
+    const color = settings.filament_colour[slot - 1];
+    assert.deepEqual([Number(id), Number(extruder), Number(meshes[index][1]), components[index]], [slot, slot, slot, slot]);
+    assert.equal(Number.parseInt(color.slice(1), 16), part.color);
+    assert.equal(name, part.color === 0x292631 ? 'Matte &amp; &quot;Dark&quot;' : color);
+    assert.equal(settings.filament_diameter[index], '1.75');
+    assert.equal(settings.filament_is_support[index], '0');
+
+    const geometry = meshes[index][2];
+    const positions = [...geometry.matchAll(/<vertex x="([^"]+)" y="([^"]+)" z="([^"]+)"\/>/g)]
+      .flatMap(match => match.slice(1).map(Number));
+    const indices = [...geometry.matchAll(/<triangle v1="(\d+)" v2="(\d+)" v3="(\d+)"\/>/g)]
+      .flatMap(match => match.slice(1).map(Number));
+    assert.deepEqual(positions, Array.from(part.positions, (value, axis) => value - mesh.min[axis % 3]));
+    assert.deepEqual(indices, Array.from(part.indices));
+  }
+});

@@ -4,6 +4,7 @@ import type { Cell, PaletteEntry, Profile } from '../core/model.ts';
 import type { PrintFeature } from '../core/features.ts';
 import { write3mf } from '../exporters/3mf.ts';
 import { write3mfParts } from '../exporters/3mf-parts.ts';
+import { write3mfOrca } from '../exporters/3mf-orca.ts';
 import { writeStl } from '../exporters/stl.ts';
 import type { ModelFormat } from '../exporters/types.ts';
 
@@ -19,9 +20,10 @@ let cached: { key: string; mesh: Promise<PrintMesh> } | undefined;
 
 self.onmessage = async ({ data }: MessageEvent<PrintRequest>) => {
   try {
-    if (data.kind === 'export' && data.format === '3mf-parts') {
+    if (data.kind === 'export' && (data.format === '3mf-parts' || data.format === '3mf-orca')) {
       const mesh = await buildPrintMesh(data.cells, data.profile, wasmUrl, true, data.features);
-      const bytes = write3mfParts(mesh, data.title, data.palette);
+      const write = data.format === '3mf-orca' ? write3mfOrca : write3mfParts;
+      const bytes = write(mesh, data.title, data.palette);
       self.postMessage({ kind: 'export', ticket: data.ticket, bytes } satisfies PrintReply, { transfer: [bytes.buffer] });
       return;
     }

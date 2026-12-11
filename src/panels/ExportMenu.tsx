@@ -6,6 +6,7 @@ import type { ModelFormat } from '../exporters/types.ts';
 const formats: { id: ModelFormat; name: string; note: string }[] = [
   { id: '3mf', name: 'Color 3MF', note: 'Geometry and face colors' },
   { id: '3mf-parts', name: 'PrusaSlicer 3MF', note: 'Named parts for filament assignment' },
+  { id: '3mf-orca', name: 'OrcaSlicer 3MF', note: 'Parts with assigned filament colors' },
   { id: 'stl', name: 'Binary STL', note: 'Geometry in millimeters' },
 ];
 

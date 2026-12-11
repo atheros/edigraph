@@ -404,7 +404,9 @@ export function App() {
     if (!bounds || !printWorker.current || exporting) return;
     setExporting(true);
     const id = ++ticket.current;
-    const suffix = format === '3mf-parts' ? '-parts.3mf' : `.${format}`;
+    let suffix = `.${format}`;
+    if (format === '3mf-orca') suffix = '-orca.3mf';
+    else if (format === '3mf-parts') suffix = '-parts.3mf';
     pendingExport.current = { id, filename: `${safeName(name)}${suffix}`, mime: format === 'stl' ? 'model/stl' : 'model/3mf' };
     const request: PrintRequest = { kind: 'export', key: buildKey, cells: model.current.cells(), profile,
       features: model.current.features(), format, title: name, ticket: id, palette: swatches };

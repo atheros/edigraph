@@ -8,11 +8,15 @@ export function escapeXml(value: string) {
 
 export const hexColor = (color: number) => `#${color.toString(16).padStart(6, '0').toUpperCase()}`;
 
-export function modelStart(title: string, mode: 'color' | 'prusa') {
-  const extension = mode === 'color'
-    ? ' xmlns:m="http://schemas.microsoft.com/3dmanufacturing/material/2015/02" requiredextensions="m"'
-    : ' xmlns:slic3rpe="http://schemas.slic3r.org/3mf/2017/06"';
-  const metadata = mode === 'prusa' ? '<metadata name="slic3rpe:Version3mf">1</metadata>' : '';
+export function modelStart(title: string, mode: 'color' | 'prusa' | 'orca') {
+  let extension = '';
+  let metadata = '';
+  if (mode === 'color') {
+    extension = ' xmlns:m="http://schemas.microsoft.com/3dmanufacturing/material/2015/02" requiredextensions="m"';
+  } else if (mode === 'prusa') {
+    extension = ' xmlns:slic3rpe="http://schemas.slic3r.org/3mf/2017/06"';
+    metadata = '<metadata name="slic3rpe:Version3mf">1</metadata>';
+  }
   return ['<?xml version="1.0" encoding="UTF-8"?>',
     `<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"${extension}>`,
     metadata, `<metadata name="Title">${escapeXml(title)}</metadata>`,
@@ -31,14 +35,15 @@ export function writeMesh(xml: string[], positions: Float64Array, indices: Uint3
   xml.push('</triangles></mesh>');
 }
 
-export function package3mf(xml: string[], object: number, partConfig?: string): Uint8Array<ArrayBuffer> {
+export function package3mf(xml: string[], object: number,
+  settings: { path: string; contentType: string; text: string }[] = []): Uint8Array<ArrayBuffer> {
   xml.push(`</resources><build><item objectid="${object}"/></build></model>`);
-  const configType = partConfig ? '<Default Extension="config" ContentType="application/xml"/>' : '';
+  const contentTypes = settings.map(({ path, contentType }) => `<Override PartName="/${path}" ContentType="${contentType}"/>`).join('');
   const output = zipSync({
-    '[Content_Types].xml': strToU8(`<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>${configType}</Types>`),
+    '[Content_Types].xml': strToU8(`<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>${contentTypes}</Types>`),
     '_rels/.rels': strToU8('<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel" Target="/3D/3dmodel.model"/></Relationships>'),
     '3D/3dmodel.model': strToU8(xml.join('')),
-    ...(partConfig ? { 'Metadata/Slic3r_PE_model.config': strToU8(partConfig) } : {}),
+    ...Object.fromEntries(settings.map(({ path, text }) => [path, strToU8(text)])),
   }, { level: 6 });
   return new Uint8Array(output);
 }
