@@ -106,6 +106,8 @@ export class VoxelModel {
     return this.chunks.get(chunkKey(x, y))?.get(cellKey(x, y))?.runs ?? EMPTY;
   }
 
+  pick({ x, y, z }: Point): Color | undefined { return colorAt(this.get(x, y), z); }
+
   chunk(key: string): Cell[] { return [...(this.chunks.get(key)?.values() ?? [])]; }
   cells(): Cell[] { return [...this.chunks.values()].flatMap(chunk => [...chunk.values()]); }
 
@@ -241,6 +243,10 @@ export class VoxelModel {
 
 export function isColor(value: unknown): value is Color {
   return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
+}
+
+export function writeProject(project: Project): Uint8Array<ArrayBuffer> {
+  return new TextEncoder().encode(JSON.stringify(project));
 }
 
 export function readProject(text: string): Project {

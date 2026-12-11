@@ -1,7 +1,10 @@
 import wasmUrl from 'manifold-3d/manifold.wasm?url';
 import { buildPrintMesh, type PrintMesh } from '../core/print.ts';
 import type { Cell, Profile } from '../core/model.ts';
-import { write3mf, write3mfParts, writeStl, type ModelFormat } from '../core/export.ts';
+import { write3mf } from '../exporters/3mf.ts';
+import { write3mfParts } from '../exporters/3mf-parts.ts';
+import { writeStl } from '../exporters/stl.ts';
+import type { ModelFormat } from '../exporters/types.ts';
 
 type Snapshot = { key: string; cells: Cell[]; profile: Profile };
 export type PrintRequest =

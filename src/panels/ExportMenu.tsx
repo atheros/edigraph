@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { IconFileExport } from '@tabler/icons-react';
 import { useDismiss } from '../components/useDismiss.ts';
-import type { ModelFormat } from '../core/export.ts';
+import type { ModelFormat } from '../exporters/types.ts';
 
 const formats: { id: ModelFormat; name: string; note: string }[] = [
   { id: '3mf', name: 'Color 3MF', note: 'Geometry and face colors' },

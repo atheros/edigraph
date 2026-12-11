@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { IconArrowBackUp, IconArrowForwardUp, IconCube, IconDeviceFloppy, IconFilePlus, IconFolderOpen } from '@tabler/icons-react';
 import { IconButton } from '../components/IconButton.tsx';
 import type { Appearance } from '../appearance.ts';
-import type { ModelFormat } from '../core/export.ts';
+import type { ModelFormat } from '../exporters/types.ts';
 import { useTheme } from '../ThemeContext.ts';
 import { ExportMenu } from './ExportMenu.tsx';
 import { SettingsMenu } from './SettingsMenu.tsx';

@@ -3,11 +3,11 @@ import { isTauri } from '@tauri-apps/api/core';
 import { applyAppearance, loadAppearance, resolveMode, saveAppearance, systemDark, type Appearance } from './appearance.ts';
 import { Notice } from './components/Notice.tsx';
 import {
-  colorAt, DEFAULT_PALETTE, DEFAULT_PROFILE, exampleProject, height, readProject, VoxelModel, cellKey,
+  DEFAULT_PALETTE, DEFAULT_PROFILE, exampleProject, height, readProject, writeProject, VoxelModel, cellKey,
   type Color, type Profile, type Project, type Tool,
 } from './core/model.ts';
 import type { DisplayMesh } from './core/edit-mesh.ts';
-import type { ModelFormat } from './core/export.ts';
+import type { ModelFormat } from './exporters/types.ts';
 import type { PrintMesh } from './core/print.ts';
 import { openNativeProject, saveBytes } from './files.ts';
 import { PrintPanel } from './panels/PrintPanel.tsx';
@@ -219,7 +219,7 @@ export function App() {
     if (!target) { lastStroke.current = undefined; return; }
     const slot = alternate ? 1 : 0;
     if (tool === 'pick') {
-      const color = colorAt(current.get(target.x, target.y), target.z);
+      const color = current.pick(target);
       if (color) setSlot(slot, color);
       return;
     }
@@ -271,7 +271,7 @@ export function App() {
     const project: Project = { version: 1, name, profile, palette, cells: model.current.cells() };
     const key = documentKey;
     try {
-      if (await saveBytes(new TextEncoder().encode(JSON.stringify(project)), `${safeName(name)}.edigraph`, 'application/json')) {
+      if (await saveBytes(writeProject(project), `${safeName(name)}.edigraph`, 'application/json')) {
         setSavedKey(key);
         setStatus('Project saved');
       }
