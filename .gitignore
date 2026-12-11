@@ -1,0 +1,26 @@
+# npm, Vite, and TypeScript
+node_modules/
+/dist/
+/dist-ssr/
+/coverage/
+*.tsbuildinfo
+npm-debug.log*
+
+# Rust and Tauri build output
+/target/
+/src-tauri/target/
+/src-tauri/gen/
+
+# Local configuration
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.local
+/.claude/settings.local.json
+
+# Editor and OS files
+/.idea/
+/.vscode/
+.DS_Store
+Thumbs.db

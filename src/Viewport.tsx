@@ -1,0 +1,436 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  AmbientLight, Box3, BufferAttribute, BufferGeometry, Color as ThreeColor,
+  DirectionalLight, DoubleSide, EdgesGeometry, Group, LineBasicMaterial, LineSegments,
+  Mesh, MeshStandardMaterial, OrthographicCamera, Plane, PlaneGeometry, Raycaster, Scene,
+  ShaderMaterial, SRGBColorSpace, Vector2, Vector3, WebGLRenderer, BoxGeometry,
+} from 'three';
+import { CHUNK_SIZE, height, type Bounds, type Point, type Profile, type Tool, type VoxelModel } from './core/model.ts';
+import type { DisplayMesh } from './core/edit-mesh.ts';
+import type { PrintMesh } from './core/print.ts';
+
+export type CameraMode = 'flat' | 'isometric' | '3d';
+export type Target = Point & { occupied: boolean };
+export type StrokeHandler = (phase: 'start' | 'move' | 'finish', target?: Target, alternate?: boolean) => void;
+/** Props shared by the workspace and print views. */
+export type SceneProps = Pick<ViewportProps, 'model' | 'bounds' | 'profile' | 'tool' | 'appearance'>;
+type ViewportProps = {
+  kind: 'workspace' | 'print';
+  chunks: Map<string, DisplayMesh>;
+  exact?: PrintMesh;
+  mode: CameraMode;
+  bounds?: Bounds;
+  profile: Profile;
+  model: VoxelModel;
+  activeLayer: number | null;
+  grid: boolean;
+  orbitTool?: boolean;
+  fit: number;
+  tool: Tool;
+  /** Changes whenever the theme or color scheme changes, so the view rereads its color tokens. */
+  appearance: string;
+  onStroke?: StrokeHandler;
+  onHover?: (target?: Target) => void;
+  onZoom?: (zoom: number) => void;
+};
+
+function geometryOf(data: DisplayMesh | PrintMesh) {
+  let positions: Float32Array;
+  if ('indices' in data) {
+    positions = new Float32Array(data.indices.length * 3);
+    for (let i = 0; i < data.indices.length; i++) {
+      const source = data.indices[i] * 3;
+      for (let axis = 0; axis < 3; axis++) positions[i * 3 + axis] = data.positions[source + axis];
+    }
+  } else positions = data.positions;
+  const colors = new Float32Array(positions.length);
+  const ink = new ThreeColor();
+  for (let i = 0; i < data.colors.length; i++) {
+    ink.setHex(data.colors[i], SRGBColorSpace);
+    for (let corner = 0; corner < 3; corner++) colors.set([ink.r, ink.g, ink.b], i * 9 + corner * 3);
+  }
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new BufferAttribute(colors, 3));
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function rgb(hex: string) {
+  const value = Number.parseInt(hex.replace('#', '').slice(0, 6), 16) || 0;
+  return new Vector3((value >> 16 & 255) / 255, (value >> 8 & 255) / 255, (value & 255) / 255);
+}
+
+/** Reads the view colors from the theme's CSS custom properties. */
+function readTokens(element: HTMLElement) {
+  const style = getComputedStyle(element);
+  const token = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback;
+  return {
+    grid: rgb(token('--view-grid', '#8c6bb8')),
+    gridStrength: Number(token('--view-grid-strength', '1')) || 1,
+    hover: token('--view-hover', '#7137f0'),
+    blocked: token('--view-blocked', '#d54052'),
+  };
+}
+
+function gridMaterial() {
+  return new ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: DoubleSide,
+    uniforms: { pitch: { value: 2.5 }, offset: { value: new Vector2() }, ink: { value: new Vector3() }, strength: { value: 1 } },
+    vertexShader: `
+      uniform vec2 offset;
+      varying vec2 worldXY;
+      void main() {
+        worldXY = (modelMatrix * vec4(position, 0.0)).xy + offset;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: `
+      uniform float pitch;
+      uniform vec3 ink;
+      uniform float strength;
+      varying vec2 worldXY;
+      float lineAt(vec2 xy) {
+        vec2 width = max(fwidth(xy), vec2(0.0001));
+        vec2 d = abs(fract(xy - 0.5) - 0.5) / width;
+        float fade = 1.0 - smoothstep(0.3, 0.9, max(width.x, width.y));
+        return (1.0 - min(1.0, min(d.x, d.y))) * fade;
+      }
+      void main() {
+        vec2 xy = worldXY / pitch;
+        float amount = max(lineAt(xy) * 0.23, lineAt(xy / 5.0) * 0.27);
+        gl_FragColor = vec4(ink, min(1.0, amount * strength));
+      }`,
+  });
+}
+
+export function Viewport(props: ViewportProps) {
+  const host = useRef<HTMLDivElement>(null);
+  const latest = useRef(props);
+  const update = useRef<() => void>(() => {});
+  const [unavailable, setUnavailable] = useState(false);
+  latest.current = props;
+
+  useEffect(() => {
+    const element = host.current!;
+    let renderer: WebGLRenderer;
+    try { renderer = new WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'high-performance' }); }
+    catch { setUnavailable(true); return; }
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setClearColor(0, 0);
+    renderer.outputColorSpace = SRGBColorSpace;
+    renderer.domElement.className = 'view-canvas';
+    renderer.domElement.setAttribute('aria-label', props.kind === 'print' ? 'Rotatable print model' : 'Voxel workspace');
+    element.appendChild(renderer.domElement);
+
+    const canvas = renderer.domElement;
+    const scene = new Scene();
+    const camera = new OrthographicCamera(-1, 1, 1, -1, 0.01, 1e6);
+    const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.02 });
+    const objects = new Group();
+    scene.add(objects, new AmbientLight(0xfff6f7, 1.75));
+    const light = new DirectionalLight(0xfffcf4, 2.0);
+    light.position.set(-35, -45, 80);
+    scene.add(light);
+    const rim = new DirectionalLight(0xd9c8ff, 0.65);
+    rim.position.set(45, 55, 25);
+    scene.add(rim);
+
+    const grid = new Mesh(new PlaneGeometry(2, 2), gridMaterial());
+    grid.visible = false;
+    scene.add(grid);
+    const unit = new BoxGeometry(1, 1, 1);
+    const hover = new LineSegments(new EdgesGeometry(unit), new LineBasicMaterial({ color: '#7137f0', depthTest: false }));
+    unit.dispose();
+    hover.renderOrder = 10;
+    hover.visible = false;
+    scene.add(hover);
+
+    const center = new Vector3();
+    const raycaster = new Raycaster();
+    const box = new Box3();
+    const ground = new Plane(new Vector3(0, 0, 1));
+    const pointer = new Vector2();
+    const hit = new Vector3();
+    const canvasMeshes = new Map<string, { mesh: Mesh; data: DisplayMesh | PrintMesh }>();
+    let lastChunks: ViewportProps['chunks'] | undefined;
+    let lastExact: PrintMesh | undefined;
+    let mode: CameraMode = props.mode;
+    let appearance = '';
+    let colors = readTokens(element);
+    let fitToken = -1;
+    let yaw = -0.98;
+    let elevation = 0.90;
+    let span = 70;
+    let fittedSpan = span;
+    let width = 1;
+    let viewHeight = 1;
+    let frame = 0;
+    let disposed = false;
+    let drag: { id: number; x: number; y: number; kind: 'draw' | 'pan' | 'orbit'; alt: boolean } | undefined;
+
+    const invalidate = () => {
+      if (!frame && !disposed) frame = requestAnimationFrame(() => {
+        frame = 0;
+        renderer.render(scene, camera);
+      });
+    };
+
+    function syncCamera() {
+      const aspect = width / viewHeight;
+      camera.left = -span * aspect / 2;
+      camera.right = span * aspect / 2;
+      camera.top = span / 2;
+      camera.bottom = -span / 2;
+      const distance = Math.max(100, span * 3);
+      if (mode === 'flat') {
+        camera.up.set(0, 1, 0);
+        camera.position.copy(center).add(new Vector3(0, 0, distance));
+      } else {
+        camera.up.set(0, 0, 1);
+        camera.position.set(
+          center.x + Math.cos(yaw) * Math.cos(elevation) * distance,
+          center.y + Math.sin(yaw) * Math.cos(elevation) * distance,
+          center.z + Math.sin(elevation) * distance,
+        );
+      }
+      camera.lookAt(center);
+      camera.far = distance * 10 + 1000;
+      camera.updateProjectionMatrix();
+      camera.updateMatrixWorld();
+      grid.position.x = center.x;
+      grid.position.y = center.y;
+      const period = grid.material.uniforms.pitch.value * 5;
+      grid.material.uniforms.offset.value.set(center.x % period, center.y % period);
+      grid.scale.setScalar(span * 20 * Math.max(1, aspect));
+      invalidate();
+    }
+
+    function fitView() {
+      const { bounds, exact, profile } = latest.current;
+      let sizeX = 47;
+      let sizeY = 58;
+      let sizeZ = 1;
+      if (exact) {
+        sizeX = exact.max[0] - exact.min[0];
+        sizeY = exact.max[1] - exact.min[1];
+        sizeZ = exact.max[2] - exact.min[2];
+        center.set((exact.max[0] + exact.min[0]) / 2 + exact.origin[0],
+          (exact.max[1] + exact.min[1]) / 2 + exact.origin[1], (exact.max[2] + exact.min[2]) / 2);
+      } else if (bounds) {
+        const margin = latest.current.kind === 'print' && profile.baseEnabled ? profile.baseOffset * 2 : 0;
+        sizeX = (bounds.maxX - bounds.minX + 1) * profile.pitch + margin;
+        sizeY = (bounds.maxY - bounds.minY + 1) * profile.pitch + margin;
+        sizeZ = bounds.height * profile.layer;
+        center.set((bounds.minX + bounds.maxX + 1) * profile.pitch / 2,
+          (bounds.minY + bounds.maxY + 1) * profile.pitch / 2, sizeZ / 2);
+      } else center.set(0, 0, 0);
+      const aspect = width / viewHeight;
+      const padding = latest.current.kind === 'print' ? 1.16 : 1.25;
+      span = Math.max((sizeX + sizeY * (mode === 'flat' ? 0 : 0.18)) / aspect, sizeY + sizeZ, 12) * padding;
+      fittedSpan = span;
+      latest.current.onZoom?.(100);
+      syncCamera();
+    }
+
+    function replace(id: string, data?: DisplayMesh | PrintMesh) {
+      const old = canvasMeshes.get(id);
+      if (old?.data === data) return;
+      if (old) {
+        objects.remove(old.mesh);
+        old.mesh.geometry.dispose();
+        canvasMeshes.delete(id);
+      }
+      if (!data?.positions.length) return;
+      const mesh = new Mesh(geometryOf(data), material);
+      mesh.position.set(data.origin[0], data.origin[1], 0);
+      objects.add(mesh);
+      canvasMeshes.set(id, { mesh, data });
+    }
+
+    function sync() {
+      const next = latest.current;
+      if (next.exact !== lastExact || next.chunks !== lastChunks) {
+        for (const id of canvasMeshes.keys()) {
+          if (next.exact ? id !== 'print' : !next.chunks.has(id)) replace(id);
+        }
+        if (next.exact) replace('print', next.exact);
+        else for (const [id, mesh] of next.chunks) replace(id, mesh);
+        lastExact = next.exact;
+        lastChunks = next.chunks;
+      }
+      if (next.appearance !== appearance) {
+        appearance = next.appearance;
+        colors = readTokens(element);
+        grid.material.uniforms.ink.value.copy(colors.grid);
+        grid.material.uniforms.strength.value = colors.gridStrength;
+        hover.material.color.set(colors.hover);
+      }
+      grid.visible = next.kind === 'workspace' && next.grid;
+      grid.position.z = next.activeLayer === null ? -0.015 : (next.activeLayer - 1) * next.profile.layer - 0.015;
+      grid.material.uniforms.pitch.value = next.profile.pitch;
+      grid.material.uniforms.offset.value.set(center.x % (next.profile.pitch * 5), center.y % (next.profile.pitch * 5));
+      if (next.mode !== mode) {
+        mode = next.mode;
+        yaw = -0.98;
+        elevation = 0.90;
+        syncCamera();
+      }
+      if (next.fit !== fitToken) {
+        fitToken = next.fit;
+        if (next.kind === 'print') { yaw = -1.40; elevation = 1.07; }
+        fitView();
+      }
+      invalidate();
+    }
+    update.current = sync;
+
+    function pick(event: PointerEvent): Target | undefined {
+      const rect = canvas.getBoundingClientRect();
+      pointer.set((event.clientX - rect.left) / rect.width * 2 - 1, 1 - (event.clientY - rect.top) / rect.height * 2);
+      raycaster.setFromCamera(pointer, camera);
+      const { profile, model, activeLayer, bounds } = latest.current;
+      const { pitch, layer } = profile;
+      const ray = raycaster.ray;
+      const planeZ = activeLayer === null ? 0 : (activeLayer - 1) * layer;
+      if (activeLayer === null && mode !== 'flat' && bounds) {
+        let distance = Infinity;
+        let best: Target | undefined;
+        for (const key of model.chunkKeys) {
+          const [cx, cy] = key.split(',').map(Number);
+          box.min.set(cx * CHUNK_SIZE * pitch, cy * CHUNK_SIZE * pitch, 0);
+          box.max.set((cx + 1) * CHUNK_SIZE * pitch, (cy + 1) * CHUNK_SIZE * pitch, bounds.height * layer);
+          if (!ray.intersectBox(box, hit) || (!box.containsPoint(ray.origin) && hit.distanceToSquared(ray.origin) > distance)) continue;
+          for (const cell of model.chunk(key)) {
+            const count = height(cell.runs);
+            box.min.set(cell.x * pitch, cell.y * pitch, 0);
+            box.max.set((cell.x + 1) * pitch, (cell.y + 1) * pitch, count * layer);
+            if (!ray.intersectBox(box, hit)) continue;
+            const squared = hit.distanceToSquared(ray.origin);
+            if (squared >= distance) continue;
+            distance = squared;
+            best = { x: cell.x, y: cell.y, z: Math.max(0, Math.min(count - 1, Math.floor(hit.z / layer))), occupied: true };
+          }
+        }
+        if (best) return best;
+      }
+      ground.constant = -planeZ;
+      if (!ray.intersectPlane(ground, hit)) return;
+      const x = Math.floor(hit.x / pitch);
+      const y = Math.floor(hit.y / pitch);
+      const count = height(model.get(x, y));
+      const z = activeLayer === null ? Math.max(0, count - 1) : activeLayer - 1;
+      return { x, y, z, occupied: count > z && (activeLayer !== null || mode === 'flat') };
+    }
+
+    function showTarget(target?: Target) {
+      const { profile, tool, model } = latest.current;
+      hover.visible = Boolean(target);
+      if (target) {
+        const z = target.z + (tool === 'deposit' && target.occupied ? 1 : 0);
+        const count = height(model.get(target.x, target.y));
+        const crush = tool === 'crush' && target.occupied;
+        const boxHeight = crush ? count * profile.layer : profile.layer;
+        const blocked = tool === 'deposit' && z < count;
+        hover.material.color.set(blocked ? colors.blocked : colors.hover);
+        hover.position.set((target.x + 0.5) * profile.pitch, (target.y + 0.5) * profile.pitch,
+          crush ? boxHeight / 2 : z * profile.layer + boxHeight / 2);
+        hover.scale.set(profile.pitch * 1.015, profile.pitch * 1.015, boxHeight * 1.02);
+      }
+      latest.current.onHover?.(target);
+      invalidate();
+    }
+
+    function down(event: PointerEvent) {
+      if (drag || event.button > 2) return;
+      const { kind, orbitTool } = latest.current;
+      const action = event.button === 1 || (event.shiftKey && kind === 'workspace') ? 'pan'
+        : kind === 'print' || (mode === '3d' && (event.altKey || orbitTool)) ? 'orbit' : 'draw';
+      event.preventDefault();
+      canvas.setPointerCapture(event.pointerId);
+      drag = { id: event.pointerId, x: event.clientX, y: event.clientY, kind: action, alt: event.button === 2 };
+      if (action === 'draw') {
+        const target = pick(event);
+        latest.current.onStroke?.('start', target, drag.alt);
+        showTarget(target);
+      } else showTarget();
+    }
+
+    function move(event: PointerEvent) {
+      if (drag?.kind === 'pan' || drag?.kind === 'orbit') {
+        const dx = event.clientX - drag.x;
+        const dy = event.clientY - drag.y;
+        drag.x = event.clientX;
+        drag.y = event.clientY;
+        if (drag.kind === 'orbit' && mode !== 'flat') {
+          yaw -= dx * 0.008;
+          elevation = Math.min(1.54, Math.max(-1.48, elevation + dy * 0.008));
+        } else {
+          const right = new Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+          const up = new Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+          center.addScaledVector(right, -dx * span / viewHeight).addScaledVector(up, dy * span / viewHeight);
+        }
+        syncCamera();
+      } else if (latest.current.kind === 'workspace') {
+        const target = pick(event);
+        if (drag?.kind === 'draw') latest.current.onStroke?.('move', target, drag.alt);
+        showTarget(target);
+      }
+    }
+
+    function end(event: PointerEvent) {
+      if (drag?.id !== event.pointerId) return;
+      if (drag.kind === 'draw') latest.current.onStroke?.('finish');
+      drag = undefined;
+      if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+    }
+
+    function wheel(event: WheelEvent) {
+      event.preventDefault();
+      span = Math.min(1e7, Math.max(0.7, span * Math.exp(Math.max(-120, Math.min(120, event.deltaY)) * 0.003)));
+      latest.current.onZoom?.(Math.round(fittedSpan / span * 100));
+      syncCamera();
+    }
+
+    const leave = () => { if (!drag) showTarget(); };
+    const context = (event: MouseEvent) => event.preventDefault();
+    canvas.addEventListener('pointerdown', down);
+    canvas.addEventListener('pointermove', move);
+    canvas.addEventListener('pointerup', end);
+    canvas.addEventListener('pointercancel', end);
+    canvas.addEventListener('lostpointercapture', end);
+    canvas.addEventListener('pointerleave', leave);
+    canvas.addEventListener('contextmenu', context);
+    canvas.addEventListener('wheel', wheel, { passive: false });
+    const resize = new ResizeObserver(() => {
+      const oldWidth = width;
+      width = Math.max(1, element.clientWidth);
+      viewHeight = Math.max(1, element.clientHeight);
+      renderer.setSize(width, viewHeight, false);
+      if (oldWidth === 1) fitView();
+      else syncCamera();
+    });
+    resize.observe(element);
+    sync();
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(frame);
+      resize.disconnect();
+      for (const id of canvasMeshes.keys()) replace(id);
+      grid.geometry.dispose();
+      grid.material.dispose();
+      hover.geometry.dispose();
+      hover.material.dispose();
+      material.dispose();
+      renderer.dispose();
+      canvas.remove();
+      update.current = () => {};
+    };
+  }, []);
+
+  useEffect(() => { update.current(); });
+  let fallback = null;
+  if (unavailable) fallback = <div className="view-fallback">WebGL 2 is unavailable on this device.</div>;
+  return <div ref={host} className={`viewport ${props.kind}-viewport`}>{fallback}</div>;
+}

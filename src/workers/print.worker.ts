@@ -1,0 +1,45 @@
+import wasmUrl from 'manifold-3d/manifold.wasm?url';
+import { buildPrintMesh, type PrintMesh } from '../core/print.ts';
+import type { Cell, Profile } from '../core/model.ts';
+import { write3mf, write3mfParts, writeStl, type ModelFormat } from '../core/export.ts';
+
+type Snapshot = { key: string; cells: Cell[]; profile: Profile };
+export type PrintRequest =
+  | ({ kind: 'preview' } & Snapshot)
+  | ({ kind: 'export'; format: ModelFormat; title: string; ticket: number } & Snapshot);
+export type PrintReply =
+  | { kind: 'preview'; key: string; mesh?: PrintMesh; error?: string }
+  | { kind: 'export'; ticket: number; bytes?: Uint8Array<ArrayBuffer>; error?: string };
+
+let cached: { key: string; mesh: Promise<PrintMesh> } | undefined;
+
+self.onmessage = async ({ data }: MessageEvent<PrintRequest>) => {
+  try {
+    if (data.kind === 'export' && data.format === '3mf-parts') {
+      const mesh = await buildPrintMesh(data.cells, data.profile, wasmUrl, true);
+      const bytes = write3mfParts(mesh, data.title);
+      self.postMessage({ kind: 'export', ticket: data.ticket, bytes } satisfies PrintReply, { transfer: [bytes.buffer] });
+      return;
+    }
+    if (cached?.key !== data.key) {
+      const mesh = buildPrintMesh(data.cells, data.profile, wasmUrl);
+      cached = { key: data.key, mesh };
+      void mesh.catch(() => { if (cached?.mesh === mesh) cached = undefined; });
+    }
+    const mesh = await cached.mesh;
+    if (data.kind === 'preview') {
+      const copy = { ...mesh, positions: mesh.positions.slice(), indices: mesh.indices.slice(), colors: mesh.colors.slice() };
+      self.postMessage({ kind: 'preview', key: data.key, mesh: copy } satisfies PrintReply,
+        { transfer: [copy.positions.buffer, copy.indices.buffer, copy.colors.buffer] });
+    } else {
+      const bytes = data.format === 'stl' ? writeStl(mesh) : write3mf(mesh, data.title);
+      self.postMessage({ kind: 'export', ticket: data.ticket, bytes } satisfies PrintReply, { transfer: [bytes.buffer] });
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'The print mesh could not be built.';
+    const reply: PrintReply = data.kind === 'preview'
+      ? { kind: 'preview', key: data.key, error: message }
+      : { kind: 'export', ticket: data.ticket, error: message };
+    self.postMessage(reply);
+  }
+};

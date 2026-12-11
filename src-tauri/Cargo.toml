@@ -1,0 +1,13 @@
+[package]
+name = "edigraph"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "~2.12.1", features = [] }
+tauri-plugin-dialog = "~2.8.1"
+tauri-plugin-fs = "~2.6.0"

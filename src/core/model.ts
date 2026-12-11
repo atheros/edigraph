@@ -1,0 +1,302 @@
+export type Color = `#${string}`;
+export type Tool = 'paint' | 'deposit' | 'erase' | 'crush' | 'fill' | 'pick';
+export type Run = { count: number; color: Color };
+export type Column = readonly Run[];
+export type Cell = { x: number; y: number; runs: Column };
+export type Point = { x: number; y: number; z: number };
+export type Bounds = { minX: number; minY: number; maxX: number; maxY: number; height: number };
+export type Profile = {
+  name: string;
+  pitch: number;
+  layer: number;
+  baseEnabled: boolean;
+  baseThickness: number;
+  baseOffset: number;
+  baseColor: Color;
+  baseOuter: number;
+  baseInner: number;
+  reliefOuter: number;
+  reliefInner: number;
+  colorMode: 'indexed' | 'rgb';
+};
+export type Project = {
+  version: 1;
+  name: string;
+  cells: Cell[];
+  profile: Profile;
+  palette: Color[];
+};
+
+export const DEFAULT_PROFILE: Profile = {
+  name: 'Fridge magnet',
+  pitch: 2.5,
+  layer: 0.4,
+  baseEnabled: true,
+  baseThickness: 0.8,
+  baseOffset: 2.5,
+  baseColor: '#292631',
+  baseOuter: 0.45,
+  baseInner: 0.15,
+  reliefOuter: 0.15,
+  reliefInner: 0,
+  colorMode: 'indexed',
+};
+export const DEFAULT_PALETTE: Color[] = ['#197345', '#ffd24a', '#eb404b', '#292631', '#fff3d4'];
+export const CHUNK_SIZE = 24;
+export const MAX_LAYER = 65535;
+const MAX_COORDINATE = 2 ** 31 - 1;
+const EMPTY: Column = [];
+
+export const cellKey = (x: number, y: number) => `${x},${y}`;
+export const chunkKey = (x: number, y: number) => cellKey(Math.floor(x / CHUNK_SIZE), Math.floor(y / CHUNK_SIZE));
+export const height = (runs: Column = EMPTY) => runs.reduce((total, run) => total + run.count, 0);
+
+export function colorAt(runs: Column | undefined, z: number): Color | undefined {
+  for (const run of runs ?? EMPTY) {
+    if (z < run.count) return z >= 0 ? run.color : undefined;
+    z -= run.count;
+  }
+}
+
+function append(runs: Run[], count: number, color: Color) {
+  if (!count) return;
+  const last = runs.at(-1);
+  if (last?.color === color) last.count += count;
+  else runs.push({ count, color });
+}
+
+function editRun(runs: Column, z: number, color?: Color): Column {
+  const result: Run[] = [];
+  for (const run of runs) {
+    if (z >= 0 && z < run.count) {
+      append(result, z, run.color);
+      if (color) append(result, 1, color);
+      append(result, run.count - z - 1, run.color);
+    } else {
+      append(result, run.count, run.color);
+    }
+    z -= run.count;
+  }
+  return result;
+}
+
+type Delta = { x: number; y: number; before: Column; after: Column };
+
+export class VoxelModel {
+  private readonly chunks = new Map<string, Map<string, Cell>>();
+  private readonly past: Delta[][] = [];
+  private readonly future: Delta[][] = [];
+  private readonly historyLimit: number;
+  private stroke?: Map<string, Delta>;
+  private pastSize = 0;
+  private boundsCache?: Bounds;
+  private boundsDirty = false;
+  revision = 0;
+
+  constructor(cells: Iterable<Cell> = [], historyLimit = 1000) {
+    this.historyLimit = historyLimit;
+    for (const cell of cells) this.store(cell.x, cell.y, cell.runs);
+  }
+
+  get canUndo() { return this.past.length > 0; }
+  get canRedo() { return this.future.length > 0; }
+  get chunkKeys() { return [...this.chunks.keys()]; }
+
+  get(x: number, y: number): Column {
+    return this.chunks.get(chunkKey(x, y))?.get(cellKey(x, y))?.runs ?? EMPTY;
+  }
+
+  chunk(key: string): Cell[] { return [...(this.chunks.get(key)?.values() ?? [])]; }
+  cells(): Cell[] { return [...this.chunks.values()].flatMap(chunk => [...chunk.values()]); }
+
+  bounds(): Bounds | undefined {
+    if (!this.boundsDirty) return this.boundsCache && { ...this.boundsCache };
+    let bounds: Bounds | undefined;
+    for (const chunk of this.chunks.values()) {
+      for (const { x, y, runs } of chunk.values()) {
+        bounds ??= { minX: x, minY: y, maxX: x, maxY: y, height: 0 };
+        bounds.minX = Math.min(bounds.minX, x);
+        bounds.minY = Math.min(bounds.minY, y);
+        bounds.maxX = Math.max(bounds.maxX, x);
+        bounds.maxY = Math.max(bounds.maxY, y);
+        bounds.height = Math.max(bounds.height, height(runs));
+      }
+    }
+    this.boundsCache = bounds;
+    this.boundsDirty = false;
+    return bounds && { ...bounds };
+  }
+
+  begin() { this.stroke ??= new Map(); }
+
+  finish() {
+    const changes = [...(this.stroke?.values() ?? [])];
+    this.stroke = undefined;
+    if (!changes.length) return false;
+    this.past.push(changes);
+    this.pastSize += changes.length;
+    this.future.length = 0;
+    while (this.past.length > this.historyLimit || (this.pastSize > 120_000 && this.past.length > 1)) {
+      this.pastSize -= this.past.shift()!.length;
+    }
+    return true;
+  }
+
+  apply(tool: Exclude<Tool, 'pick'>, target: Point, color: Color): Set<string> {
+    const { x, y, z } = target;
+    const changed = new Set<string>();
+    if (![x, y].every(value => Number.isInteger(value) && Math.abs(value) <= MAX_COORDINATE)
+      || !Number.isInteger(z) || z < 0 || z >= MAX_LAYER) return changed;
+    const runs = this.get(x, y);
+    const current = colorAt(runs, z);
+    switch (tool) {
+      case 'deposit': {
+        const top = height(runs);
+        if (z < top) break;
+        const next = runs.map(run => ({ ...run }));
+        append(next, z - top + 1, color);
+        this.change(x, y, next, changed);
+        break;
+      }
+      case 'paint':
+        if (current && current !== color) this.change(x, y, editRun(runs, z, color), changed);
+        break;
+      case 'erase':
+        if (current) this.change(x, y, editRun(runs, z), changed);
+        break;
+      case 'crush':
+        if (current) this.change(x, y, EMPTY, changed);
+        break;
+      case 'fill':
+        if (current && current !== color) this.fill(target, current, color, changed);
+        break;
+    }
+    if (changed.size) this.revision++;
+    return changed;
+  }
+
+  undo() { return this.replay(this.past, this.future, 'before'); }
+  redo() { return this.replay(this.future, this.past, 'after'); }
+
+  private fill({ x, y, z }: Point, from: Color, to: Color, changed: Set<string>) {
+    const queue = [[x, y]];
+    for (let cursor = 0; cursor < queue.length; cursor++) {
+      const [cx, cy] = queue[cursor];
+      const runs = this.get(cx, cy);
+      if (colorAt(runs, z) !== from) continue;
+      this.change(cx, cy, editRun(runs, z, to), changed);
+      queue.push([cx - 1, cy], [cx + 1, cy], [cx, cy - 1], [cx, cy + 1]);
+    }
+  }
+
+  private change(x: number, y: number, after: Column, changed: Set<string>) {
+    this.begin();
+    const key = cellKey(x, y);
+    const before = this.stroke!.get(key)?.before ?? this.get(x, y);
+    this.stroke!.set(key, { x, y, before, after });
+    this.store(x, y, after);
+    changed.add(chunkKey(x, y));
+  }
+
+  private store(x: number, y: number, runs: Column) {
+    const key = chunkKey(x, y);
+    const cell = cellKey(x, y);
+    if (!this.boundsDirty) {
+      const bounds = this.boundsCache;
+      const previous = height(this.chunks.get(key)?.get(cell)?.runs);
+      const next = height(runs);
+      if ((!next && bounds && (x === bounds.minX || x === bounds.maxX || y === bounds.minY || y === bounds.maxY))
+        || (bounds && previous === bounds.height && previous > next)) this.boundsDirty = true;
+      else if (next) this.boundsCache = bounds ? {
+        minX: Math.min(bounds.minX, x), minY: Math.min(bounds.minY, y),
+        maxX: Math.max(bounds.maxX, x), maxY: Math.max(bounds.maxY, y), height: Math.max(bounds.height, next),
+      } : { minX: x, minY: y, maxX: x, maxY: y, height: next };
+    }
+    if (runs.length) {
+      let chunk = this.chunks.get(key);
+      if (!chunk) this.chunks.set(key, chunk = new Map());
+      chunk.set(cell, { x, y, runs });
+    } else {
+      const chunk = this.chunks.get(key);
+      chunk?.delete(cell);
+      if (!chunk?.size) this.chunks.delete(key);
+    }
+  }
+
+  private replay(from: Delta[][], to: Delta[][], side: 'before' | 'after') {
+    this.finish();
+    const changes = from.pop();
+    const changed = new Set<string>();
+    if (!changes) return changed;
+    for (const item of changes) {
+      this.store(item.x, item.y, item[side]);
+      changed.add(chunkKey(item.x, item.y));
+    }
+    to.push(changes);
+    this.pastSize += changes.length * (side === 'after' ? 1 : -1);
+    this.revision++;
+    return changed;
+  }
+}
+
+export function isColor(value: unknown): value is Color {
+  return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
+}
+
+export function readProject(text: string): Project {
+  const project = JSON.parse(text) as Project;
+  if (!project || project.version !== 1 || typeof project.name !== 'string' || !Array.isArray(project.cells)
+    || !Array.isArray(project.palette) || !project.palette.every(isColor) || !project.profile) {
+    throw new Error('This file is not an Edigraph project.');
+  }
+  const profile = { ...DEFAULT_PROFILE, ...project.profile };
+  const dimensions = ['pitch', 'layer', 'baseThickness', 'baseOffset', 'baseOuter', 'baseInner', 'reliefOuter', 'reliefInner'] as const;
+  if (dimensions.some(key => !Number.isFinite(profile[key]) || profile[key] < 0 || profile[key] > 10000)
+    || profile.pitch < 0.01 || profile.layer < 0.01 || (profile.baseEnabled && profile.baseThickness < 0.01)
+    || !isColor(profile.baseColor) || !['indexed', 'rgb'].includes(profile.colorMode)
+    || typeof profile.baseEnabled !== 'boolean' || typeof profile.name !== 'string') {
+    throw new Error('The project has an invalid print profile.');
+  }
+  const keys = new Set<string>();
+  const cells = project.cells.map(cell => {
+    if (!cell || ![cell.x, cell.y].every(value => Number.isInteger(value) && Math.abs(value) <= MAX_COORDINATE)
+      || !Array.isArray(cell.runs) || !cell.runs.length) throw new Error('The project has an invalid voxel column.');
+    const key = cellKey(cell.x, cell.y);
+    if (keys.has(key)) throw new Error('The project has duplicate voxel columns.');
+    keys.add(key);
+    const runs: Run[] = [];
+    for (const run of cell.runs) {
+      if (!run || !Number.isSafeInteger(run.count) || run.count < 1 || !isColor(run.color)) {
+        throw new Error('The project has an invalid voxel color or height.');
+      }
+      append(runs, run.count, run.color.toLowerCase() as Color);
+    }
+    if (height(runs) > MAX_LAYER) throw new Error('A voxel column exceeds the supported height.');
+    return { x: cell.x, y: cell.y, runs };
+  });
+  return { ...project, cells, profile, palette: [...new Set(project.palette.map(color => color.toLowerCase() as Color))] };
+}
+
+export function exampleProject(): Project {
+  const [green, gold, red, , cream] = DEFAULT_PALETTE;
+  const cells = new Map<string, Cell>();
+  const add = (x: number, y: number, runs: Column) => cells.set(cellKey(x, y), { x, y, runs });
+  for (const [bottom, half] of [[-8, 8], [-3, 6], [2, 4], [6, 2]]) {
+    for (let row = 0; row <= 5; row++) {
+      for (let x = -(half - Math.floor(row * 0.85)); x <= half - Math.floor(row * 0.85); x++) {
+        add(x, bottom + row, [{ color: green, count: 2 }]);
+      }
+    }
+  }
+  for (let y = -11; y < -8; y++) for (let x = -1; x <= 1; x++) add(x, y, [{ color: green, count: 2 }]);
+  add(0, 10, [{ color: green, count: 2 }]);
+  for (const [y, xs] of [[11, [-1, 0, 1]], [12, [-2, -1, 0, 1, 2]], [13, [-1, 0, 1]], [14, [0]]] as const) {
+    for (const x of xs) add(x, y, [{ color: gold, count: 3 }]);
+  }
+  for (const [x, y, color] of [[-5, -6, red], [2, -6, gold], [5, -4, red], [-2, -2, cream], [1, 1, red], [-3, 2, gold], [0, 6, gold]] as const) {
+    for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) {
+      if (cells.has(cellKey(x + dx, y + dy))) add(x + dx, y + dy, [{ color: green, count: 2 }, { color, count: 2 }]);
+    }
+  }
+  return { version: 1, name: 'Holiday tree', profile: { ...DEFAULT_PROFILE }, palette: [...DEFAULT_PALETTE], cells: [...cells.values()] };
+}

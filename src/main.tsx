@@ -1,0 +1,22 @@
+import { createRoot } from 'react-dom/client';
+import '@fontsource-variable/inter';
+import '@fontsource/jetbrains-mono/400.css';
+import '@fontsource/jetbrains-mono/500.css';
+import '@fontsource/ibm-plex-sans/400.css';
+import '@fontsource/ibm-plex-sans/500.css';
+import '@fontsource/ibm-plex-sans/600.css';
+import '@fontsource/ibm-plex-mono/400.css';
+import '@fontsource/ibm-plex-mono/500.css';
+import '@fontsource/ibm-plex-mono/600.css';
+import '@fontsource/silkscreen/400.css';
+import '@fontsource/space-mono/400.css';
+import '@fontsource/space-mono/700.css';
+import { App } from './App.tsx';
+import { applyAppearance, loadAppearance } from './appearance.ts';
+import './styles/base.css';
+import './styles/darkroom.css';
+import './styles/workshop.css';
+import './styles/arcade.css';
+
+applyAppearance(loadAppearance());
+createRoot(document.getElementById('root')!).render(<App />);

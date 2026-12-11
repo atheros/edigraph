@@ -1,0 +1,350 @@
+import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react';
+import { isTauri } from '@tauri-apps/api/core';
+import { applyAppearance, loadAppearance, resolveMode, saveAppearance, systemDark, type Appearance } from './appearance.ts';
+import { Notice } from './components/Notice.tsx';
+import {
+  colorAt, DEFAULT_PALETTE, DEFAULT_PROFILE, exampleProject, height, readProject, VoxelModel, cellKey,
+  type Color, type Profile, type Project, type Tool,
+} from './core/model.ts';
+import type { DisplayMesh } from './core/edit-mesh.ts';
+import type { ModelFormat } from './core/export.ts';
+import type { PrintMesh } from './core/print.ts';
+import { openNativeProject, saveBytes } from './files.ts';
+import { PrintPanel } from './panels/PrintPanel.tsx';
+import type { ProfileChange } from './panels/ProfileForm.tsx';
+import { ToolDock, toolForKey } from './panels/ToolDock.tsx';
+import { TopBar } from './panels/TopBar.tsx';
+import { ViewControls } from './panels/ViewControls.tsx';
+import { Workspace } from './panels/Workspace.tsx';
+import { ThemeContext } from './ThemeContext.ts';
+import type { CameraMode, Target } from './Viewport.tsx';
+import type { EditReply, EditRequest } from './workers/edit.worker.ts';
+import type { PrintReply, PrintRequest } from './workers/print.worker.ts';
+
+const emptyMeshes = new Map<string, DisplayMesh>();
+
+function updateChunks(prev: Map<string, DisplayMesh>, result: [string, DisplayMesh][], reset: boolean) {
+  if (!result.length && !reset) return prev;
+  const next = reset ? new Map<string, DisplayMesh>() : new Map(prev);
+  for (const [key, mesh] of result) {
+    if (mesh.positions.length) next.set(key, mesh);
+    else next.delete(key);
+  }
+  return next;
+}
+
+function safeName(name: string) { return name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-').trim() || 'Edigraph'; }
+
+/** Follows the saved theme and, in System mode, the operating system's color scheme. */
+function useAppearance() {
+  const [appearance, setAppearance] = useState(loadAppearance);
+  const [prefersDark, setPrefersDark] = useState(systemDark);
+  useEffect(() => {
+    const query = matchMedia('(prefers-color-scheme: dark)');
+    const change = () => setPrefersDark(query.matches);
+    query.addEventListener('change', change);
+    return () => query.removeEventListener('change', change);
+  }, []);
+  // Layout effect: the root attributes must change before the viewports reread their color tokens.
+  useLayoutEffect(() => {
+    applyAppearance(appearance, prefersDark);
+    saveAppearance(appearance);
+  }, [appearance, prefersDark]);
+  return [appearance, setAppearance, `${appearance.theme}-${resolveMode(appearance.mode, prefersDark)}`] as const;
+}
+
+export function App() {
+  const [initial] = useState(exampleProject);
+  const [initialModel] = useState(() => new VoxelModel(initial.cells));
+  const model = useRef(initialModel);
+  const generation = useRef(0);
+  const [appearance, setAppearance, appearanceKey] = useAppearance();
+  const [revision, setRevision] = useState(0);
+  const [, refreshHistory] = useState(0);
+  const [bounds, setBounds] = useState(() => model.current.bounds());
+  const [profile, setProfile] = useState(initial.profile);
+  const [name, setName] = useState(initial.name);
+  const [palette, setPalette] = useState(initial.palette);
+  const [slots, setSlots] = useState<[Color, Color]>([initial.palette[0], initial.palette[1]]);
+  const [tool, setTool] = useState<Tool>('deposit');
+  const [mode, setMode] = useState<CameraMode>('isometric');
+  const [activeLayer, setActiveLayer] = useState<number | null>(null);
+  const [grid, setGrid] = useState(true);
+  const [orbitTool, setOrbitTool] = useState(false);
+  const [fit, setFit] = useState(0);
+  const [printFit, setPrintFit] = useState(0);
+  const [full, setFull] = useState(emptyMeshes);
+  const [sliced, setSliced] = useState(emptyMeshes);
+  const [print, setPrint] = useState<{ key: string; mesh?: PrintMesh; error?: string }>();
+  const [status, setStatus] = useState('');
+  const [exporting, setExporting] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const editWorker = useRef<Worker | null>(null);
+  const printWorker = useRef<Worker | null>(null);
+  const editFrame = useRef(0);
+  const editQueue = useRef(new Set<string>());
+  const stroke = useRef(new Set<string>());
+  const lastStroke = useRef<Target | undefined>(undefined);
+  const ticket = useRef(0);
+  const pendingExport = useRef<{ id: number; filename: string; mime: string } | null>(null);
+  const { name: _profileName, colorMode: _colorMode, ...geometryProfile } = profile;
+  const buildKey = `${generation.current}:${revision}:${JSON.stringify(geometryProfile)}`;
+  // Saved state: the document is clean while it matches what was last saved or loaded.
+  const documentKey = `${buildKey}:${name}:${profile.name}:${profile.colorMode}:${palette.join()}`;
+  const [savedKey, setSavedKey] = useState(documentKey);
+  const markClean = useRef(false);
+  useEffect(() => {
+    if (!markClean.current) return;
+    markClean.current = false;
+    setSavedKey(documentKey);
+  });
+  const settings = useRef({ profile, activeLayer, buildKey });
+  settings.current = { profile, activeLayer, buildKey };
+
+  function sendMeshes(keys: Iterable<string>, reset = false) {
+    const current = settings.current;
+    const request: EditRequest = { generation: generation.current, reset,
+      chunks: [...keys].map(key => [key, model.current.chunk(key)]), pitch: current.profile.pitch,
+      layer: current.profile.layer, limit: current.activeLayer };
+    editWorker.current?.postMessage(request);
+  }
+  function patchMeshes(changed: Set<string>) {
+    if (!changed.size) return;
+    changed.forEach(key => editQueue.current.add(key));
+    setBounds(model.current.bounds());
+    setRevision(value => value + 1);
+    if (!editFrame.current) editFrame.current = requestAnimationFrame(() => {
+      editFrame.current = 0;
+      sendMeshes(editQueue.current);
+      editQueue.current.clear();
+    });
+  }
+
+  useEffect(() => {
+    const edit = new Worker(new URL('./workers/edit.worker.ts', import.meta.url), { type: 'module' });
+    const printer = new Worker(new URL('./workers/print.worker.ts', import.meta.url), { type: 'module' });
+    editWorker.current = edit;
+    printWorker.current = printer;
+    edit.onmessage = ({ data }: MessageEvent<EditReply>) => {
+      if (generation.current !== data.generation) return;
+      setFull(previous => updateChunks(previous, data.full, data.reset));
+      setSliced(previous => updateChunks(previous, data.sliced, data.reset));
+    };
+    edit.onerror = () => setStatus('The editing preview worker stopped.');
+    printer.onerror = () => {
+      setExporting(false);
+      setPrint({ key: settings.current.buildKey, error: 'The print preview worker stopped.' });
+    };
+    printer.onmessage = async ({ data }: MessageEvent<PrintReply>) => {
+      if (data.kind === 'preview') {
+        if (settings.current.buildKey === data.key) setPrint(data);
+        return;
+      }
+      const request = pendingExport.current;
+      if (request?.id !== data.ticket) return;
+      pendingExport.current = null;
+      try {
+        if (data.error || !data.bytes) throw new Error(data.error ?? 'Export failed.');
+        if (await saveBytes(data.bytes, request.filename, request.mime)) setStatus(`Exported ${request.filename}`);
+      } catch (error) {
+        setStatus(error instanceof Error ? error.message : String(error));
+      } finally { setExporting(false); }
+    };
+    sendMeshes(model.current.chunkKeys, true);
+    return () => {
+      cancelAnimationFrame(editFrame.current);
+      editFrame.current = 0;
+      edit.terminate();
+      printer.terminate();
+      editWorker.current = null;
+      printWorker.current = null;
+    };
+  }, []);
+
+  useEffect(() => { sendMeshes([]); }, [profile.pitch, profile.layer, activeLayer]);
+
+  useEffect(() => {
+    if (!bounds) return;
+    const handle = window.setTimeout(() => {
+      const request: PrintRequest = { kind: 'preview', key: buildKey, cells: model.current.cells(), profile };
+      printWorker.current?.postMessage(request);
+    }, 140);
+    return () => window.clearTimeout(handle);
+  }, [buildKey]);
+
+  function replaceProject(project: Project) {
+    generation.current++;
+    cancelAnimationFrame(editFrame.current);
+    editFrame.current = 0;
+    editQueue.current.clear();
+    model.current = new VoxelModel(project.cells);
+    setName(project.name);
+    setProfile(project.profile);
+    setPalette(project.palette);
+    setSlots([project.palette[0] ?? DEFAULT_PALETTE[0], project.palette[1] ?? DEFAULT_PALETTE[1]]);
+    setActiveLayer(null);
+    setBounds(model.current.bounds());
+    setFull(emptyMeshes);
+    setSliced(emptyMeshes);
+    setPrint(undefined);
+    setRevision(value => value + 1);
+    setFit(value => value + 1);
+    setPrintFit(value => value + 1);
+    setStatus('');
+    settings.current = { ...settings.current, profile: project.profile, activeLayer: null };
+    markClean.current = true;
+    sendMeshes(model.current.chunkKeys, true);
+  }
+
+  function setSlot(index: number, color: Color) {
+    setSlots(previous => index === 0 ? [color, previous[1]] : [previous[0], color]);
+  }
+  function chooseTool(next: Tool) {
+    setTool(next);
+    setOrbitTool(false);
+  }
+
+  function applyStroke(phase: 'start' | 'move' | 'finish', target?: Target, alternate = false) {
+    const current = model.current;
+    if (phase === 'finish') {
+      if (current.finish()) refreshHistory(value => value + 1);
+      lastStroke.current = undefined;
+      return;
+    }
+    if (phase === 'start') {
+      stroke.current.clear();
+      lastStroke.current = undefined;
+      current.begin();
+    }
+    if (!target) { lastStroke.current = undefined; return; }
+    const slot = alternate ? 1 : 0;
+    if (tool === 'pick') {
+      const color = colorAt(current.get(target.x, target.y), target.z);
+      if (color) setSlot(slot, color);
+      return;
+    }
+    const changed = new Set<string>();
+    const apply = (point: Target) => {
+      if (!point.occupied && tool !== 'deposit') return;
+      const key = cellKey(point.x, point.y);
+      if (stroke.current.has(key)) return;
+      stroke.current.add(key);
+      const z = point.z + (tool === 'deposit' && point.occupied ? 1 : 0);
+      current.apply(tool, { ...point, z }, slots[slot]).forEach(chunk => changed.add(chunk));
+    };
+    const previous = lastStroke.current;
+    if (previous && tool !== 'fill' && (mode === 'flat' || activeLayer !== null)) {
+      const dx = target.x - previous.x;
+      const dy = target.y - previous.y;
+      const steps = Math.max(Math.abs(dx), Math.abs(dy));
+      for (let i = 1; i < steps && steps <= 8192; i++) {
+        const x = previous.x + Math.round(dx * i / steps);
+        const y = previous.y + Math.round(dy * i / steps);
+        const count = height(current.get(x, y));
+        const z = activeLayer === null ? Math.max(0, count - 1) : activeLayer - 1;
+        apply({ x, y, z, occupied: count > z });
+      }
+    }
+    apply(target);
+    lastStroke.current = target;
+    patchMeshes(changed);
+  }
+
+  const adjustProfile: ProfileChange = (field, value) => {
+    if (field === 'colorMode' && value === 'indexed') {
+      const colors = model.current.cells().flatMap(cell => cell.runs.map(run => run.color));
+      setPalette(previous => [...new Set([...previous, ...slots, ...colors])]);
+    }
+    setProfile(previous => previous[field] === value ? previous : { ...previous, [field]: value });
+  };
+  function addColor(color: Color) {
+    setPalette(previous => previous.includes(color) ? previous : [...previous, color]);
+    setSlot(0, color);
+  }
+  function swapColors() { setSlots(previous => [previous[1], previous[0]]); }
+  function undo() { patchMeshes(model.current.undo()); }
+  function redo() { patchMeshes(model.current.redo()); }
+  function newProject() {
+    replaceProject({ version: 1, name: 'Untitled', cells: [], profile: { ...DEFAULT_PROFILE }, palette: [...DEFAULT_PALETTE] });
+  }
+  async function saveProject() {
+    const project: Project = { version: 1, name, profile, palette, cells: model.current.cells() };
+    const key = documentKey;
+    try {
+      if (await saveBytes(new TextEncoder().encode(JSON.stringify(project)), `${safeName(name)}.edigraph`, 'application/json')) {
+        setSavedKey(key);
+        setStatus('Project saved');
+      }
+    } catch (error) { setStatus(error instanceof Error ? error.message : String(error)); }
+  }
+  async function loadProject() {
+    if (!isTauri()) { fileInput.current?.click(); return; }
+    try {
+      const text = await openNativeProject();
+      if (text !== null) replaceProject(readProject(text));
+    } catch (error) { setStatus(error instanceof Error ? error.message : 'Could not open the project.'); }
+  }
+  async function readFile(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    try { replaceProject(readProject(await file.text())); }
+    catch (error) { setStatus(error instanceof Error ? error.message : 'Could not open the project.'); }
+  }
+  function exportFile(format: ModelFormat) {
+    if (!bounds || !printWorker.current || exporting) return;
+    setExporting(true);
+    const id = ++ticket.current;
+    const suffix = format === '3mf-parts' ? '-parts.3mf' : `.${format}`;
+    pendingExport.current = { id, filename: `${safeName(name)}${suffix}`, mime: format === 'stl' ? 'model/stl' : 'model/3mf' };
+    const request: PrintRequest = { kind: 'export', key: buildKey, cells: model.current.cells(), profile, format, title: name, ticket: id };
+    printWorker.current.postMessage(request);
+  }
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.target instanceof HTMLElement && (event.target.matches('input,select,textarea') || event.target.isContentEditable)) return;
+      const key = event.key.toLowerCase();
+      if (event.ctrlKey || event.metaKey) {
+        if (key === 'z' || key === 'y') { event.preventDefault(); if (event.shiftKey || key === 'y') redo(); else undo(); }
+        if (key === 's') { event.preventDefault(); void saveProject(); }
+        if (key === 'o') { event.preventDefault(); void loadProject(); }
+      } else if (!event.altKey) {
+        const next = toolForKey(key);
+        if (next) chooseTool(next);
+        if (key === 'x') swapColors();
+        if (key === 'g') setGrid(value => !value);
+      }
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  let exact: PrintMesh | undefined;
+  let printError: string | undefined;
+  if (print?.key === buildKey) {
+    exact = print.mesh;
+    printError = print.error;
+  }
+  const scene = { model: model.current, bounds, profile, tool, appearance: appearanceKey };
+  const viewControls = <ViewControls activeLayer={activeLayer} modelHeight={bounds?.height ?? 1} onActiveLayer={setActiveLayer}
+    mode={mode} onMode={next => { setMode(next); setOrbitTool(false); }} />;
+
+  return <ThemeContext.Provider value={appearance.theme}><main className="app">
+    <TopBar name={name} onRename={setName} saved={savedKey === documentKey}
+      onNew={newProject} onOpen={() => void loadProject()} onSave={() => void saveProject()}
+      canUndo={model.current.canUndo} canRedo={model.current.canRedo} onUndo={undo} onRedo={redo}
+      canExport={Boolean(bounds)} exporting={exporting} onExport={exportFile}
+      appearance={appearance} onAppearance={setAppearance} viewControls={viewControls} />
+    <input ref={fileInput} type="file" accept=".edigraph,.json" hidden onChange={readFile} />
+    <ToolDock tool={tool} orbitTool={orbitTool} onTool={chooseTool} palette={{
+      colorMode: profile.colorMode, palette, slots, onSlot: setSlot, onSwap: swapColors, onAddColor: addColor,
+    }} />
+    <Workspace scene={scene} name={name} full={full} sliced={sliced} mode={mode} activeLayer={activeLayer}
+      grid={grid} onGrid={() => setGrid(value => !value)} orbitTool={orbitTool} onOrbitTool={() => setOrbitTool(value => !value)}
+      fit={fit} onFit={() => setFit(value => value + 1)} onStroke={applyStroke} tool={tool} slots={slots} viewControls={viewControls} />
+    <PrintPanel scene={scene} chunks={full} exact={exact} error={printError} fit={printFit}
+      onResetCamera={() => setPrintFit(value => value + 1)} onProfile={adjustProfile} />
+    <Notice message={status} onDismiss={() => setStatus('')} />
+  </main></ThemeContext.Provider>;
+}
