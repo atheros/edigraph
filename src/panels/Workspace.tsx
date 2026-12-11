@@ -4,8 +4,9 @@ import { IconButton } from '../components/IconButton.tsx';
 import { Panel } from '../components/Panel.tsx';
 import { colorAt, type Color, type Tool } from '../core/model.ts';
 import type { DisplayMesh } from '../core/edit-mesh.ts';
+import { isSelectionTool, type SelectionOverlay } from '../core/selection.ts';
 import { useTheme } from '../ThemeContext.ts';
-import { Viewport, type CameraMode, type SceneProps, type StrokeHandler, type Target } from '../Viewport.tsx';
+import { Viewport, type CameraMode, type SceneProps, type SelectionStrokeHandler, type StrokeHandler, type Target } from '../Viewport.tsx';
 import { hexLabel } from './Palette.tsx';
 import { toolLabel } from './ToolDock.tsx';
 
@@ -23,6 +24,7 @@ function CursorChip({ hover, color }: { hover?: Target; color?: Color }) {
 
 /** Workshop's status cells: active tool and the colors on each mouse button. */
 function StatusCells({ tool, slots }: { tool: Tool; slots: [Color, Color] }) {
+  if (isSelectionTool(tool) || tool === 'move') return <span className="status-cell">Tool {toolLabel(tool)}</span>;
   return <>
     <span className="status-cell">Tool {toolLabel(tool)}</span>
     {slots.map((color, index) => <span key={index} className="status-cell">
@@ -31,11 +33,14 @@ function StatusCells({ tool, slots }: { tool: Tool; slots: [Color, Color] }) {
 }
 
 /** Mouse hints over the Darkroom stage. Orbiting only exists in the 3D view. */
-function DarkroomHint({ orbit }: { orbit: boolean }) {
+function DarkroomHint({ orbit, tool }: { orbit: boolean; tool: Tool }) {
   let orbitHint = null;
   if (orbit) orbitHint = <span><kbd>Alt</kbd> + drag to orbit</span>;
+  let mouseHint = <><span><kbd>LMB</kbd> color 1</span><span><kbd>RMB</kbd> color 2</span></>;
+  if (isSelectionTool(tool)) mouseHint = <span><kbd>LMB</kbd> select</span>;
+  if (tool === 'move') mouseHint = <span><kbd>LMB</kbd> move</span>;
   return <div className="workspace-hint" aria-hidden="true">
-    <span><kbd>LMB</kbd> color 1</span><span><kbd>RMB</kbd> color 2</span><span><kbd>Shift</kbd> + drag to pan</span>{orbitHint}
+    {mouseHint}<span><kbd>Shift</kbd> + drag to pan</span>{orbitHint}
   </div>;
 }
 
@@ -47,10 +52,11 @@ function ArcadeHint({ orbit }: { orbit: boolean }) {
 }
 
 export function Workspace({ scene, name, full, sliced, mode, activeLayer, grid, onGrid, orbitTool, onOrbitTool,
-  fit, onFit, onStroke, tool, slots, viewControls }: {
+  fit, onFit, onStroke, onSelectionStroke, selection, selectionOptions, selectionActions, tool, slots, viewControls }: {
   scene: SceneProps; name: string; full: Map<string, DisplayMesh>; sliced: Map<string, DisplayMesh>;
   mode: CameraMode; activeLayer: number | null; grid: boolean; onGrid: () => void;
   orbitTool: boolean; onOrbitTool: () => void; fit: number; onFit: () => void; onStroke: StrokeHandler;
+  onSelectionStroke: SelectionStrokeHandler; selection: SelectionOverlay; selectionOptions: ReactNode; selectionActions: ReactNode;
   tool: Tool; slots: [Color, Color]; viewControls: ReactNode;
 }) {
   const theme = useTheme();
@@ -60,9 +66,10 @@ export function Workspace({ scene, name, full, sliced, mode, activeLayer, grid, 
   let chunks = full;
   if (activeLayer !== null) chunks = sliced;
   let stageClass = 'workspace-stage';
+  if (tool === 'move' && selection.spans.length) stageClass += ' move-active';
   if (orbitTool) stageClass += ' orbit-active';
   let empty = null;
-  if (!scene.bounds) empty = <div className="empty-workspace">Click the canvas to deposit your first voxel.</div>;
+  if (!scene.bounds && tool === 'deposit') empty = <div className="empty-workspace">Click the canvas to deposit your first voxel.</div>;
   let hoverColor: Color | undefined;
   if (hover) hoverColor = colorAt(scene.model.get(hover.x, hover.y), hover.z);
 
@@ -84,15 +91,17 @@ export function Workspace({ scene, name, full, sliced, mode, activeLayer, grid, 
   if (theme === 'darkroom') {
     stageOverlay = <div className="stage-actions">{orbitButton}</div>;
     footerOrbit = null;
-    overlayHint = <DarkroomHint orbit={mode === '3d'} />;
+    overlayHint = <DarkroomHint orbit={mode === '3d'} tool={tool} />;
   }
   if (theme === 'workshop') footerExtras = <StatusCells tool={tool} slots={slots} />;
 
   return <Panel className="workspace" title={`Viewport — ${name}`}>
     {toolbar}
+    <div className="workspace-selection">{selectionOptions}{selectionActions}</div>
     <div className={stageClass}>
       <Viewport {...scene} kind="workspace" chunks={chunks} mode={mode} activeLayer={activeLayer} grid={grid} fit={fit}
-        orbitTool={orbitTool} onStroke={onStroke} onHover={setHover} onZoom={setZoom} />
+        orbitTool={orbitTool} onStroke={onStroke} onSelectionStroke={onSelectionStroke} selection={selection}
+        onHover={setHover} onZoom={setZoom} />
       {empty}
       <CursorChip hover={hover} color={hoverColor} />
       {stageOverlay}

@@ -6,12 +6,15 @@ import {
   ShaderMaterial, SRGBColorSpace, Vector2, Vector3, WebGLRenderer, BoxGeometry,
 } from 'three';
 import { CHUNK_SIZE, height, type Bounds, type Point, type Profile, type Tool, type VoxelModel } from './core/model.ts';
+import { isSelectionTool, type SelectionOverlay } from './core/selection.ts';
 import type { DisplayMesh } from './core/edit-mesh.ts';
 import type { PrintMesh } from './core/print.ts';
+import { SelectionDisplay } from './SelectionDisplay.ts';
 
 export type CameraMode = 'flat' | 'isometric' | '3d';
 export type Target = Point & { occupied: boolean };
 export type StrokeHandler = (phase: 'start' | 'move' | 'finish', target?: Target, alternate?: boolean) => void;
+export type SelectionStrokeHandler = (phase: 'start' | 'move' | 'finish' | 'cancel', point?: Point) => void;
 /** Props shared by the workspace and print views. */
 export type SceneProps = Pick<ViewportProps, 'model' | 'bounds' | 'profile' | 'tool' | 'appearance'>;
 type ViewportProps = {
@@ -30,6 +33,8 @@ type ViewportProps = {
   /** Changes whenever the theme or color scheme changes, so the view rereads its color tokens. */
   appearance: string;
   onStroke?: StrokeHandler;
+  onSelectionStroke?: SelectionStrokeHandler;
+  selection?: SelectionOverlay;
   onHover?: (target?: Target) => void;
   onZoom?: (zoom: number) => void;
 };
@@ -146,6 +151,8 @@ export function Viewport(props: ViewportProps) {
     hover.renderOrder = 10;
     hover.visible = false;
     scene.add(hover);
+    const selection = props.kind === 'workspace' ? new SelectionDisplay() : undefined;
+    if (selection) scene.add(selection.group);
 
     const center = new Vector3();
     const raycaster = new Raycaster();
@@ -153,6 +160,8 @@ export function Viewport(props: ViewportProps) {
     const ground = new Plane(new Vector3(0, 0, 1));
     const pointer = new Vector2();
     const hit = new Vector3();
+    const dragPlane = new Plane(new Vector3(0, 0, 1));
+    const dragHit = new Vector3();
     const canvasMeshes = new Map<string, { mesh: Mesh; data: DisplayMesh | PrintMesh }>();
     let lastChunks: ViewportProps['chunks'] | undefined;
     let lastExact: PrintMesh | undefined;
@@ -168,7 +177,9 @@ export function Viewport(props: ViewportProps) {
     let viewHeight = 1;
     let frame = 0;
     let disposed = false;
-    let drag: { id: number; x: number; y: number; kind: 'draw' | 'pan' | 'orbit'; alt: boolean } | undefined;
+    type PointerDrag = { id: number; x: number; y: number; alt: boolean };
+    type SelectionDrag = { kind: 'selection'; start: Point; world: Vector3; pitch: number };
+    let drag: (PointerDrag & ({ kind: 'draw' | 'pan' | 'orbit' } | SelectionDrag)) | undefined;
 
     const invalidate = () => {
       if (!frame && !disposed) frame = requestAnimationFrame(() => {
@@ -271,6 +282,7 @@ export function Viewport(props: ViewportProps) {
       grid.position.z = next.activeLayer === null ? -0.015 : (next.activeLayer - 1) * next.profile.layer - 0.015;
       grid.material.uniforms.pitch.value = next.profile.pitch;
       grid.material.uniforms.offset.value.set(center.x % (next.profile.pitch * 5), center.y % (next.profile.pitch * 5));
+      selection?.sync(next.selection, next.profile.pitch, next.profile.layer, next.activeLayer, colors.hover);
       if (next.mode !== mode) {
         mode = next.mode;
         yaw = -0.98;
@@ -286,13 +298,23 @@ export function Viewport(props: ViewportProps) {
     }
     update.current = sync;
 
-    function pick(event: PointerEvent): Target | undefined {
+    function pointRay(event: PointerEvent) {
       const rect = canvas.getBoundingClientRect();
       pointer.set((event.clientX - rect.left) / rect.width * 2 - 1, 1 - (event.clientY - rect.top) / rect.height * 2);
       raycaster.setFromCamera(pointer, camera);
+      return raycaster.ray;
+    }
+
+    function selectionPoint(event: PointerEvent, active: SelectionDrag): Point | undefined {
+      if (!pointRay(event).intersectPlane(dragPlane, dragHit)) return;
+      return { x: active.start.x + Math.round((dragHit.x - active.world.x) / active.pitch),
+        y: active.start.y + Math.round((dragHit.y - active.world.y) / active.pitch), z: active.start.z };
+    }
+
+    function pick(event: PointerEvent): Target | undefined {
+      const ray = pointRay(event);
       const { profile, model, activeLayer, bounds } = latest.current;
       const { pitch, layer } = profile;
-      const ray = raycaster.ray;
       const planeZ = activeLayer === null ? 0 : (activeLayer - 1) * layer;
       if (activeLayer === null && mode !== 'flat' && bounds) {
         let distance = Infinity;
@@ -326,7 +348,7 @@ export function Viewport(props: ViewportProps) {
 
     function showTarget(target?: Target) {
       const { profile, tool, model } = latest.current;
-      hover.visible = Boolean(target);
+      hover.visible = Boolean(target) && tool !== 'move';
       if (target) {
         const z = target.z + (tool === 'deposit' && target.occupied ? 1 : 0);
         const count = height(model.get(target.x, target.y));
@@ -344,12 +366,25 @@ export function Viewport(props: ViewportProps) {
 
     function down(event: PointerEvent) {
       if (drag || event.button > 2) return;
-      const { kind, orbitTool } = latest.current;
+      const { kind, orbitTool, tool, profile } = latest.current;
       const action = event.button === 1 || (event.shiftKey && kind === 'workspace') ? 'pan'
         : kind === 'print' || (mode === '3d' && (event.altKey || orbitTool)) ? 'orbit' : 'draw';
       event.preventDefault();
+      const gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, alt: event.button === 2 };
+      if (action === 'draw' && (isSelectionTool(tool) || tool === 'move')) {
+        if (event.button !== 0) return;
+        const start = pick(event);
+        if (!start) return;
+        dragPlane.constant = -start.z * profile.layer;
+        if (!raycaster.ray.intersectPlane(dragPlane, dragHit)) return;
+        canvas.setPointerCapture(event.pointerId);
+        drag = { ...gesture, kind: 'selection', start, world: dragHit.clone(), pitch: profile.pitch };
+        latest.current.onSelectionStroke?.('start', start);
+        showTarget();
+        return;
+      }
       canvas.setPointerCapture(event.pointerId);
-      drag = { id: event.pointerId, x: event.clientX, y: event.clientY, kind: action, alt: event.button === 2 };
+      drag = { ...gesture, kind: action };
       if (action === 'draw') {
         const target = pick(event);
         latest.current.onStroke?.('start', target, drag.alt);
@@ -358,6 +393,7 @@ export function Viewport(props: ViewportProps) {
     }
 
     function move(event: PointerEvent) {
+      if (drag && drag.id !== event.pointerId) return;
       if (drag?.kind === 'pan' || drag?.kind === 'orbit') {
         const dx = event.clientX - drag.x;
         const dy = event.clientY - drag.y;
@@ -372,6 +408,8 @@ export function Viewport(props: ViewportProps) {
           center.addScaledVector(right, -dx * span / viewHeight).addScaledVector(up, dy * span / viewHeight);
         }
         syncCamera();
+      } else if (drag?.kind === 'selection') {
+        latest.current.onSelectionStroke?.('move', selectionPoint(event, drag));
       } else if (latest.current.kind === 'workspace') {
         const target = pick(event);
         if (drag?.kind === 'draw') latest.current.onStroke?.('move', target, drag.alt);
@@ -382,6 +420,10 @@ export function Viewport(props: ViewportProps) {
     function end(event: PointerEvent) {
       if (drag?.id !== event.pointerId) return;
       if (drag.kind === 'draw') latest.current.onStroke?.('finish');
+      if (drag.kind === 'selection') {
+        if (event.type === 'pointerup') latest.current.onSelectionStroke?.('finish', selectionPoint(event, drag));
+        else latest.current.onSelectionStroke?.('cancel');
+      }
       drag = undefined;
       if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
     }
@@ -422,6 +464,7 @@ export function Viewport(props: ViewportProps) {
       grid.material.dispose();
       hover.geometry.dispose();
       hover.material.dispose();
+      selection?.dispose();
       material.dispose();
       renderer.dispose();
       canvas.remove();

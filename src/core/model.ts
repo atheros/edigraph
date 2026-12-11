@@ -1,9 +1,12 @@
 export type Color = `#${string}`;
-export type Tool = 'paint' | 'deposit' | 'erase' | 'crush' | 'fill' | 'pick';
+export type DrawingTool = 'paint' | 'deposit' | 'erase' | 'crush' | 'fill' | 'pick';
+export type SelectionTool = 'box-select' | 'lasso-select';
+export type Tool = DrawingTool | SelectionTool | 'move';
 export type Run = { count: number; color: Color };
 export type Column = readonly Run[];
 export type Cell = { x: number; y: number; runs: Column };
 export type Point = { x: number; y: number; z: number };
+export type VoxelSpan = Cell & { z: number };
 export type Bounds = { minX: number; minY: number; maxX: number; maxY: number; height: number };
 export type Profile = {
   name: string;
@@ -63,6 +66,35 @@ function append(runs: Run[], count: number, color: Color) {
   const last = runs.at(-1);
   if (last?.color === color) last.count += count;
   else runs.push({ count, color });
+}
+
+export function sliceColumn(runs: Column, start: number, end: number): Column {
+  const result: Run[] = [];
+  let z = 0;
+  for (const run of runs) {
+    const next = z + run.count;
+    const count = Math.min(end, next) - Math.max(start, z);
+    if (count > 0) append(result, count, run.color);
+    if (next >= end) break;
+    z = next;
+  }
+  return result;
+}
+
+function sameColumn(a: Column, b: Column) {
+  return a.length === b.length && a.every((run, i) => run.count === b[i].count && run.color === b[i].color);
+}
+
+function joinColumns(...columns: Column[]): Run[] {
+  const result: Run[] = [];
+  for (const runs of columns) {
+    for (const run of runs) append(result, run.count, run.color);
+  }
+  return result;
+}
+
+function validCoordinate(value: number) {
+  return Number.isInteger(value) && Math.abs(value) <= MAX_COORDINATE;
 }
 
 function editRun(runs: Column, z: number, color?: Color): Column {
@@ -144,10 +176,10 @@ export class VoxelModel {
     return true;
   }
 
-  apply(tool: Exclude<Tool, 'pick'>, target: Point, color: Color): Set<string> {
+  apply(tool: Exclude<DrawingTool, 'pick'>, target: Point, color: Color): Set<string> {
     const { x, y, z } = target;
     const changed = new Set<string>();
-    if (![x, y].every(value => Number.isInteger(value) && Math.abs(value) <= MAX_COORDINATE)
+    if (![x, y].every(validCoordinate)
       || !Number.isInteger(z) || z < 0 || z >= MAX_LAYER) return changed;
     const runs = this.get(x, y);
     const current = colorAt(runs, z);
@@ -173,6 +205,45 @@ export class VoxelModel {
         if (current && current !== color) this.fill(target, current, color, changed);
         break;
     }
+    if (changed.size) this.revision++;
+    return changed;
+  }
+
+  /** Cut, move, or paste a selection in one history entry. An invalid edit leaves every column intact. */
+  editSelection(spans: readonly VoxelSpan[], { remove, offset }: { remove: boolean; offset?: Point }): Set<string> | undefined {
+    const columns = new Map<string, Cell>();
+    if (remove) {
+      for (const { x, y, z, runs } of spans) {
+        const source = this.get(x, y);
+        const end = z + height(runs);
+        if (!sameColumn(sliceColumn(source, z, end), runs)) return;
+        const remaining = joinColumns(sliceColumn(source, 0, z), sliceColumn(source, end, Infinity));
+        columns.set(cellKey(x, y), { x, y, runs: remaining });
+      }
+    }
+    if (offset) {
+      for (const span of spans) {
+        const x = span.x + offset.x;
+        const y = span.y + offset.y;
+        const z = span.z + offset.z;
+        if (![x, y].every(validCoordinate) || !Number.isInteger(z) || z < 0 || !span.runs.length) return;
+        const key = cellKey(x, y);
+        const destination = columns.get(key)?.runs ?? this.get(x, y);
+        const top = height(destination);
+        if (Math.max(top, z) + height(span.runs) > MAX_LAYER) return;
+        // Insert into occupied layers. Above the column, extend the first pasted color to meet it.
+        let support: Column = EMPTY;
+        if (z > top) support = [{ count: z - top, color: span.runs[0].color }];
+        const runs = joinColumns(sliceColumn(destination, 0, z), support, span.runs, sliceColumn(destination, z, Infinity));
+        columns.set(key, { x, y, runs });
+      }
+    }
+    const changed = new Set<string>();
+    this.finish();
+    for (const { x, y, runs } of columns.values()) {
+      if (!sameColumn(this.get(x, y), runs)) this.change(x, y, runs, changed);
+    }
+    this.finish();
     if (changed.size) this.revision++;
     return changed;
   }

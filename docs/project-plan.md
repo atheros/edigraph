@@ -19,6 +19,12 @@ Use a narrow two-column tool panel. Order the rows left to right as **Paint / De
 
 Start a new document with Deposit selected so the user can draw immediately. Show the targeted cell and height before applying a stroke. Apply height changes once per XY cell per stroke, and make each stroke one undo step.
 
+## Selection tools
+
+Box Select (**S**, `marquee`) and Lasso (**L**, `lasso`) trace a footprint on the XY plane. By default they select one layer at the drag's starting height. Limited depth counts downward, including the starting layer. All Layers includes every occupied layer in the footprint. In Arcade, the Selection panel sits between Tools and Palette. In Workshop and Darkroom the options appear in a bar above the canvas.
+
+The workspace bar offers Copy, Cut, Paste, Move (**M**, `arrows-move`), Raise, and Lower. Paste opens a movable preview. Drag in XY, use Raise or Lower to adjust Z, then click Place or press Enter. Moving an existing selection commits on release. Cut compacts the remaining voxels. Moving or pasting inserts voxels at the destination layer and shifts any layers above them upward. When there is space under the destination, the lowest placed color fills the gap. Each committed edit is one undo step.
+
 ## Color and palette
 
 Left mouse drag uses Color 1 and right mouse drag uses Color 2 on color-writing tools. The swap button or **X** exchanges the assignments. An active stroke keeps its starting color until release. [Aseprite drawing controls](https://aseprite.org/docs/drawing)

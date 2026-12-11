@@ -4,19 +4,23 @@ import { applyAppearance, loadAppearance, resolveMode, saveAppearance, systemDar
 import { Notice } from './components/Notice.tsx';
 import {
   DEFAULT_PALETTE, DEFAULT_PROFILE, exampleProject, height, readProject, writeProject, VoxelModel, cellKey,
-  type Color, type Profile, type Project, type Tool,
+  type Color, type Profile, type Project, type Tool, type VoxelSpan,
 } from './core/model.ts';
+import { isSelectionTool } from './core/selection.ts';
 import type { DisplayMesh } from './core/edit-mesh.ts';
 import type { ModelFormat } from './exporters/types.ts';
 import type { PrintMesh } from './core/print.ts';
 import { openNativeProject, saveBytes } from './files.ts';
 import { PrintPanel } from './panels/PrintPanel.tsx';
+import { Panel } from './components/Panel.tsx';
 import type { ProfileChange } from './panels/ProfileForm.tsx';
+import { SelectionActions, SelectionOptions } from './panels/SelectionPanel.tsx';
 import { ToolDock, toolForKey } from './panels/ToolDock.tsx';
 import { TopBar } from './panels/TopBar.tsx';
 import { ViewControls } from './panels/ViewControls.tsx';
 import { Workspace } from './panels/Workspace.tsx';
 import { ThemeContext } from './ThemeContext.ts';
+import { useVoxelSelection } from './useVoxelSelection.ts';
 import type { CameraMode, Target } from './Viewport.tsx';
 import type { EditReply, EditRequest } from './workers/edit.worker.ts';
 import type { PrintReply, PrintRequest } from './workers/print.worker.ts';
@@ -120,6 +124,29 @@ export function App() {
     });
   }
 
+  const selection = useVoxelSelection({
+    model: model.current, tool,
+    onMove: () => { setTool('move'); setOrbitTool(false); },
+    onEdit: (chunks, placed) => {
+      patchMeshes(chunks);
+      if (placed && activeLayer !== null) {
+        let visible = activeLayer;
+        for (const span of placed) visible = Math.max(visible, span.z + height(span.runs));
+        if (visible !== activeLayer) setActiveLayer(visible);
+      }
+    },
+    onPaste: (spans: readonly VoxelSpan[]) => {
+      if (profile.colorMode !== 'indexed') return;
+      const colors = new Set<Color>();
+      for (const { runs } of spans) for (const run of runs) colors.add(run.color);
+      setPalette(previous => {
+        const missing = [...colors].filter(color => !previous.includes(color));
+        return missing.length ? [...previous, ...missing] : previous;
+      });
+    },
+    onError: setStatus,
+  });
+
   useEffect(() => {
     const edit = new Worker(new URL('./workers/edit.worker.ts', import.meta.url), { type: 'module' });
     const printer = new Worker(new URL('./workers/print.worker.ts', import.meta.url), { type: 'module' });
@@ -173,6 +200,7 @@ export function App() {
   }, [buildKey]);
 
   function replaceProject(project: Project) {
+    selection.clear();
     generation.current++;
     cancelAnimationFrame(editFrame.current);
     editFrame.current = 0;
@@ -200,6 +228,8 @@ export function App() {
     setSlots(previous => index === 0 ? [color, previous[1]] : [previous[0], color]);
   }
   function chooseTool(next: Tool) {
+    if (isSelectionTool(next)) selection.leaveMove();
+    else if (next !== 'move') selection.clear();
     setTool(next);
     setOrbitTool(false);
   }
@@ -211,6 +241,7 @@ export function App() {
       lastStroke.current = undefined;
       return;
     }
+    if (isSelectionTool(tool) || tool === 'move') return;
     if (phase === 'start') {
       stroke.current.clear();
       lastStroke.current = undefined;
@@ -262,8 +293,15 @@ export function App() {
     setSlot(0, color);
   }
   function swapColors() { setSlots(previous => [previous[1], previous[0]]); }
-  function undo() { patchMeshes(model.current.undo()); }
-  function redo() { patchMeshes(model.current.redo()); }
+  function undo() {
+    if (selection.pasting) { selection.cancel(); return; }
+    selection.clear();
+    patchMeshes(model.current.undo());
+  }
+  function redo() {
+    selection.clear();
+    patchMeshes(model.current.redo());
+  }
   function newProject() {
     replaceProject({ version: 1, name: 'Untitled', cells: [], profile: { ...DEFAULT_PROFILE }, palette: [...DEFAULT_PALETTE] });
   }
@@ -306,10 +344,31 @@ export function App() {
       if (event.target instanceof HTMLElement && (event.target.matches('input,select,textarea') || event.target.isContentEditable)) return;
       const key = event.key.toLowerCase();
       if (event.ctrlKey || event.metaKey) {
-        if (key === 'z' || key === 'y') { event.preventDefault(); if (event.shiftKey || key === 'y') redo(); else undo(); }
+        if (key === 'z' || key === 'y') {
+          event.preventDefault();
+          if (event.shiftKey || key === 'y') redo();
+          else undo();
+        }
         if (key === 's') { event.preventDefault(); void saveProject(); }
         if (key === 'o') { event.preventDefault(); void loadProject(); }
+        if ((key === 'c' || key === 'x') && selection.count && !selection.pasting) {
+          event.preventDefault();
+          selection.copy(key === 'x');
+        }
+        if (key === 'v' && selection.canPaste) {
+          event.preventDefault();
+          if (!event.repeat) selection.paste();
+        }
       } else if (!event.altKey) {
+        if (key === 'escape') selection.cancel();
+        if (key === 'enter' && selection.pasting) {
+          event.preventDefault();
+          if (!event.repeat) selection.place();
+        }
+        if (selection.count && (key === 'pageup' || key === 'pagedown')) {
+          event.preventDefault();
+          selection.shiftLayer(key === 'pageup' ? 1 : -1);
+        }
         const next = toolForKey(key);
         if (next) chooseTool(next);
         if (key === 'x') swapColors();
@@ -329,20 +388,30 @@ export function App() {
   const scene = { model: model.current, bounds, profile, tool, appearance: appearanceKey };
   const viewControls = <ViewControls activeLayer={activeLayer} modelHeight={bounds?.height ?? 1} onActiveLayer={setActiveLayer}
     mode={mode} onMode={next => { setMode(next); setOrbitTool(false); }} />;
+  let dockOptions = null;
+  let workspaceOptions = null;
+  if (isSelectionTool(tool) && !orbitTool) {
+    const options = <SelectionOptions depth={selection.depth} onChange={selection.setDepth} />;
+    if (appearance.theme === 'arcade') dockOptions = <Panel className="selection-panel" title="Selection">{options}</Panel>;
+    else workspaceOptions = options;
+  }
+  const selectionActions = <SelectionActions selection={selection} moving={tool === 'move' && !orbitTool} onMove={() => chooseTool('move')} />;
 
   return <ThemeContext.Provider value={appearance.theme}><main className="app">
     <TopBar name={name} onRename={setName} saved={savedKey === documentKey}
       onNew={newProject} onOpen={() => void loadProject()} onSave={() => void saveProject()}
-      canUndo={model.current.canUndo} canRedo={model.current.canRedo} onUndo={undo} onRedo={redo}
+      canUndo={model.current.canUndo || selection.pasting} canRedo={model.current.canRedo} onUndo={undo} onRedo={redo}
       canExport={Boolean(bounds)} exporting={exporting} onExport={exportFile}
       appearance={appearance} onAppearance={setAppearance} viewControls={viewControls} />
     <input ref={fileInput} type="file" accept=".edigraph,.json" hidden onChange={readFile} />
-    <ToolDock tool={tool} orbitTool={orbitTool} onTool={chooseTool} palette={{
+    <ToolDock tool={tool} orbitTool={orbitTool} onTool={chooseTool} options={dockOptions} palette={{
       colorMode: profile.colorMode, palette, slots, onSlot: setSlot, onSwap: swapColors, onAddColor: addColor,
     }} />
     <Workspace scene={scene} name={name} full={full} sliced={sliced} mode={mode} activeLayer={activeLayer}
       grid={grid} onGrid={() => setGrid(value => !value)} orbitTool={orbitTool} onOrbitTool={() => setOrbitTool(value => !value)}
-      fit={fit} onFit={() => setFit(value => value + 1)} onStroke={applyStroke} tool={tool} slots={slots} viewControls={viewControls} />
+      fit={fit} onFit={() => setFit(value => value + 1)} onStroke={applyStroke} onSelectionStroke={selection.onStroke}
+      selection={selection.overlay} selectionOptions={workspaceOptions} selectionActions={selectionActions}
+      tool={tool} slots={slots} viewControls={viewControls} />
     <PrintPanel scene={scene} chunks={full} exact={exact} error={printError} fit={printFit}
       onResetCamera={() => setPrintFit(value => value + 1)} onProfile={adjustProfile} />
     <Notice message={status} onDismiss={() => setStatus('')} />

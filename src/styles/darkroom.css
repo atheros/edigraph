@@ -110,6 +110,13 @@
   /* Viewport: edge to edge with floating controls */
   & .workspace { background: var(--bg); }
   & .workspace-stage { background: var(--bg); }
+  & .workspace-selection { gap: 4px 12px; padding: 5px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  & .selection-options .segments button, & .selection-options .layer-field input { height: 25px; }
+  & .selection-options .segments, & .selection-options .layer-field { min-height: 32px; }
+  & .selection-options .layer-field { height: 32px; }
+  & .selection-options .layer-field input { width: 43px; }
+  & .selection-actions .icon-button { width: 30px; height: 30px; }
+  & .selection-place { height: 30px; border-radius: 7px; background: var(--accent); color: var(--on-accent); font-weight: 600; }
   & .cursor-chip {
     left: 16px; top: 16px; height: 30px; padding: 0 10px; border-radius: 8px; background: var(--overlay);
     border: 1px solid var(--line-2); font: 12px var(--font-mono); color: var(--soft);
@@ -178,6 +185,10 @@
 
   & .settings-menu .segments button { height: 28px; }
   & .notice { border-radius: 10px; background: var(--ink-strong); color: var(--bg); box-shadow: var(--pop-shadow); }
+}
+
+@media (max-height: 760px) {
+  [data-theme="darkroom"] .tool-tile { height: 36px; }
 }
 
 @media (max-width: 1180px) {
