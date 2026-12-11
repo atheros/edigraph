@@ -3,11 +3,13 @@ import { IconGrid3x3, IconView360, IconZoomScan } from '@tabler/icons-react';
 import { IconButton } from '../components/IconButton.tsx';
 import { Panel } from '../components/Panel.tsx';
 import { colorAt, type Color, type Tool } from '../core/model.ts';
+import { isFeatureTool } from '../core/features.ts';
 import type { DisplayMesh } from '../core/edit-mesh.ts';
+import type { BackingOutline } from '../core/print.ts';
 import { isSelectionTool, type SelectionOverlay } from '../core/selection.ts';
 import type { ReferenceImage } from '../referenceImage.ts';
 import { useTheme } from '../ThemeContext.ts';
-import { Viewport, type CameraMode, type SceneProps, type SelectionStrokeHandler, type StrokeHandler, type Target } from '../Viewport.tsx';
+import { Viewport, type CameraMode, type FeatureEditing, type SceneProps, type SelectionStrokeHandler, type StrokeHandler, type Target } from '../Viewport.tsx';
 import { hexLabel } from './Palette.tsx';
 import { toolLabel } from './ToolDock.tsx';
 
@@ -25,7 +27,7 @@ function CursorChip({ hover, color }: { hover?: Target; color?: Color }) {
 
 /** Workshop's status cells: active tool and the colors on each mouse button. */
 function StatusCells({ tool, slots }: { tool: Tool; slots: [Color, Color] }) {
-  if (isSelectionTool(tool) || tool === 'move') return <span className="status-cell">Tool {toolLabel(tool)}</span>;
+  if (isSelectionTool(tool) || isFeatureTool(tool) || tool === 'move') return <span className="status-cell">Tool {toolLabel(tool)}</span>;
   return <>
     <span className="status-cell">Tool {toolLabel(tool)}</span>
     {slots.map((color, index) => <span key={index} className="status-cell">
@@ -38,7 +40,7 @@ function DarkroomHint({ orbit, tool }: { orbit: boolean; tool: Tool }) {
   let orbitHint = null;
   if (orbit) orbitHint = <span><kbd>Alt</kbd> + drag to orbit</span>;
   let mouseHint = <><span><kbd>LMB</kbd> color 1</span><span><kbd>RMB</kbd> color 2</span></>;
-  if (isSelectionTool(tool)) mouseHint = <span><kbd>LMB</kbd> select</span>;
+  if (isSelectionTool(tool) || isFeatureTool(tool)) mouseHint = <span><kbd>LMB</kbd> select</span>;
   if (tool === 'move') mouseHint = <span><kbd>LMB</kbd> move</span>;
   return <div className="workspace-hint" aria-hidden="true">
     {mouseHint}<span><kbd>Shift</kbd> + drag to pan</span>{orbitHint}
@@ -53,12 +55,14 @@ function ArcadeHint({ orbit }: { orbit: boolean }) {
 }
 
 export function Workspace({ scene, name, full, sliced, mode, activeLayer, grid, onGrid, orbitTool, onOrbitTool,
-  fit, onFit, onStroke, onSelectionStroke, selection, selectionOptions, selectionActions,
+  fit, onFit, onStroke, onSelectionStroke, selection, selectionOptions, selectionActions, featureEditing, featurePanel, backing,
   reference, movingReference, onReferenceMove, onLoadReference, referenceControls, tool, slots, viewControls }: {
   scene: SceneProps; name: string; full: Map<string, DisplayMesh>; sliced: Map<string, DisplayMesh>;
   mode: CameraMode; activeLayer: number | null; grid: boolean; onGrid: () => void;
   orbitTool: boolean; onOrbitTool: () => void; fit: number; onFit: () => void; onStroke: StrokeHandler;
   onSelectionStroke: SelectionStrokeHandler; selection: SelectionOverlay; selectionOptions: ReactNode; selectionActions: ReactNode;
+  featureEditing?: FeatureEditing; featurePanel: ReactNode;
+  backing?: BackingOutline;
   reference?: ReferenceImage; movingReference: boolean; onReferenceMove: (x: number, y: number) => void; referenceControls: ReactNode;
   onLoadReference: (file: File) => void;
   tool: Tool; slots: [Color, Color]; viewControls: ReactNode;
@@ -130,10 +134,11 @@ export function Workspace({ scene, name, full, sliced, mode, activeLayer, grid, 
       if (file) onLoadReference(file);
     }}>
     {toolbar}
-    <div className="workspace-selection">{selectionOptions}{selectionActions}</div>
+    <div className="workspace-selection">{selectionOptions}{selectionActions}{featurePanel}</div>
     <div className={stageClass}>
       <Viewport {...scene} kind="workspace" chunks={chunks} mode={mode} activeLayer={activeLayer} grid={grid} fit={fit}
         orbitTool={orbitTool} onStroke={onStroke} onSelectionStroke={onSelectionStroke} selection={selection}
+        featureEditing={featureEditing} backing={backing}
         reference={reference} movingReference={movingReference} onReferenceMove={onReferenceMove}
         onHover={setHover} onZoom={setZoom} />
       {empty}

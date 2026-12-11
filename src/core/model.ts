@@ -1,7 +1,9 @@
+import { readFeatures, type FeatureTool, type PrintFeature } from './features.ts';
+
 export type Color = `#${string}`;
 export type DrawingTool = 'paint' | 'deposit' | 'erase' | 'crush' | 'fill' | 'pick';
 export type SelectionTool = 'box-select' | 'lasso-select';
-export type Tool = DrawingTool | SelectionTool | 'move';
+export type Tool = DrawingTool | SelectionTool | FeatureTool | 'move';
 export type Run = { count: number; color: Color };
 export type Column = readonly Run[];
 export type Cell = { x: number; y: number; runs: Column };
@@ -28,6 +30,7 @@ export type Project = {
   cells: Cell[];
   profile: Profile;
   palette: Color[];
+  features?: PrintFeature[];
 };
 
 export const DEFAULT_PROFILE: Profile = {
@@ -35,7 +38,7 @@ export const DEFAULT_PROFILE: Profile = {
   pitch: 2.5,
   layer: 0.4,
   baseEnabled: true,
-  baseThickness: 0.8,
+  baseThickness: 2,
   baseOffset: 2.5,
   baseColor: '#292631',
   baseOuter: 0.45,
@@ -113,11 +116,14 @@ function editRun(runs: Column, z: number, color?: Color): Column {
 }
 
 type Delta = { x: number; y: number; before: Column; after: Column };
+type HistoryEntry = { columns: Delta[]; size: number }
+  | { id: string; before?: PrintFeature; after?: PrintFeature; size: 1 };
 
 export class VoxelModel {
   private readonly chunks = new Map<string, Map<string, Cell>>();
-  private readonly past: Delta[][] = [];
-  private readonly future: Delta[][] = [];
+  private readonly past: HistoryEntry[] = [];
+  private readonly future: HistoryEntry[] = [];
+  private readonly printFeatures = new Map<string, PrintFeature>();
   private readonly historyLimit: number;
   private stroke?: Map<string, Delta>;
   private pastSize = 0;
@@ -125,9 +131,10 @@ export class VoxelModel {
   private boundsDirty = false;
   revision = 0;
 
-  constructor(cells: Iterable<Cell> = [], historyLimit = 1000) {
+  constructor(cells: Iterable<Cell> = [], historyLimit = 1000, features: Iterable<PrintFeature> = []) {
     this.historyLimit = historyLimit;
     for (const cell of cells) this.store(cell.x, cell.y, cell.runs);
+    for (const feature of features) this.printFeatures.set(feature.id, feature);
   }
 
   get canUndo() { return this.past.length > 0; }
@@ -142,6 +149,23 @@ export class VoxelModel {
 
   chunk(key: string): Cell[] { return [...(this.chunks.get(key)?.values() ?? [])]; }
   cells(): Cell[] { return [...this.chunks.values()].flatMap(chunk => [...chunk.values()]); }
+  features(): PrintFeature[] { return [...this.printFeatures.values()]; }
+
+  editFeature(id: string, after?: PrintFeature) {
+    const before = this.printFeatures.get(id);
+    if (JSON.stringify(before) === JSON.stringify(after)) return false;
+    if (after && after.id !== id) throw new Error('The feature ID cannot change.');
+    this.finish();
+    this.storeFeature(id, after);
+    this.record({ id, before, after, size: 1 });
+    this.revision++;
+    return true;
+  }
+
+  private storeFeature(id: string, feature?: PrintFeature) {
+    if (feature) this.printFeatures.set(id, feature);
+    else this.printFeatures.delete(id);
+  }
 
   bounds(): Bounds | undefined {
     if (!this.boundsDirty) return this.boundsCache && { ...this.boundsCache };
@@ -167,13 +191,17 @@ export class VoxelModel {
     const changes = [...(this.stroke?.values() ?? [])];
     this.stroke = undefined;
     if (!changes.length) return false;
-    this.past.push(changes);
-    this.pastSize += changes.length;
+    this.record({ columns: changes, size: changes.length });
+    return true;
+  }
+
+  private record(entry: HistoryEntry) {
+    this.past.push(entry);
+    this.pastSize += entry.size;
     this.future.length = 0;
     while (this.past.length > this.historyLimit || (this.pastSize > 120_000 && this.past.length > 1)) {
-      this.pastSize -= this.past.shift()!.length;
+      this.pastSize -= this.past.shift()!.size;
     }
-    return true;
   }
 
   apply(tool: Exclude<DrawingTool, 'pick'>, target: Point, color: Color): Set<string> {
@@ -296,17 +324,19 @@ export class VoxelModel {
     }
   }
 
-  private replay(from: Delta[][], to: Delta[][], side: 'before' | 'after') {
+  private replay(from: HistoryEntry[], to: HistoryEntry[], side: 'before' | 'after') {
     this.finish();
     const changes = from.pop();
     const changed = new Set<string>();
     if (!changes) return changed;
-    for (const item of changes) {
-      this.store(item.x, item.y, item[side]);
-      changed.add(chunkKey(item.x, item.y));
-    }
+    if ('columns' in changes) {
+      for (const item of changes.columns) {
+        this.store(item.x, item.y, item[side]);
+        changed.add(chunkKey(item.x, item.y));
+      }
+    } else this.storeFeature(changes.id, changes[side]);
     to.push(changes);
-    this.pastSize += changes.length * (side === 'after' ? 1 : -1);
+    this.pastSize += changes.size * (side === 'after' ? 1 : -1);
     this.revision++;
     return changed;
   }
@@ -327,6 +357,7 @@ export function readProject(text: string): Project {
     throw new Error('This file is not an Edigraph project.');
   }
   const profile = { ...DEFAULT_PROFILE, ...project.profile };
+  const features = project.features === undefined ? undefined : readFeatures(project.features);
   const dimensions = ['pitch', 'layer', 'baseThickness', 'baseOffset', 'baseOuter', 'baseInner', 'reliefOuter', 'reliefInner'] as const;
   if (dimensions.some(key => !Number.isFinite(profile[key]) || profile[key] < 0 || profile[key] > 10000)
     || profile.pitch < 0.01 || profile.layer < 0.01 || (profile.baseEnabled && profile.baseThickness < 0.01)
@@ -351,7 +382,8 @@ export function readProject(text: string): Project {
     if (height(runs) > MAX_LAYER) throw new Error('A voxel column exceeds the supported height.');
     return { x: cell.x, y: cell.y, runs };
   });
-  return { ...project, cells, profile, palette: [...new Set(project.palette.map(color => color.toLowerCase() as Color))] };
+  return { ...project, cells, profile, ...(features && { features }),
+    palette: [...new Set(project.palette.map(color => color.toLowerCase() as Color))] };
 }
 
 export function exampleProject(): Project {

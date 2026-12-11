@@ -25,6 +25,14 @@ Box Select (**S**, `marquee`) and Lasso (**L**, `lasso`) trace a footprint on th
 
 The workspace bar offers Copy, Cut, Paste, Move (**M**, `arrows-move`), Raise, and Lower. Paste opens a movable preview. Drag in XY, use Raise or Lower to adjust Z, then click Place or press Enter. Moving an existing selection commits on release. Cut compacts the remaining voxels. Moving or pasting inserts voxels at the destination layer and shifts any layers above them upward. When there is space under the destination, the lowest placed color fills the gap. Each committed edit is one undo step.
 
+## Print feature tools
+
+Magnet (**N**, `magnet`) places blind pockets from the underside of the base. The default is round with an 8 mm diameter and 1.8 mm depth. Rectangular pockets use independent width and length. Every pocket must fit inside the backing and leave material above it.
+
+Keychain (**K**, `key`) starts an inverted-U loop at the upper edge in the flat view. The default round opening is 2.5 mm and the frame is 1.5 mm wide. A slot has straight sides, rounded ends, and separate width and length controls. Rotate the loop clockwise from 0 to 360° around its attachment point. The loop is as thick as the base and shares its color. The frame must overlap the backing and the opening must stay clear.
+
+The active tool shows all features of its type on the workspace. Select a feature to edit or delete it, or drag it to move. Use the centering buttons to align a feature horizontally or vertically with the model's bounds. Magnets can also be centered on both axes at once. Projects save feature positions and dimensions in millimeters. The print preview and all exports share the same validated feature geometry.
+
 ## Color and palette
 
 Left mouse drag uses Color 1 and right mouse drag uses Color 2 on color-writing tools. The swap button or **X** exchanges the assignments. An active stroke keeps its starting color until release. [Aseprite drawing controls](https://aseprite.org/docs/drawing)
@@ -62,7 +70,7 @@ Store the applied, versioned profile with each project. Include its name, base t
 | --- | ---: |
 | Pixel pitch | 2.5 mm |
 | Layer thickness | 0.4 mm |
-| Base thickness | 0.8 mm |
+| Base thickness | 2 mm |
 | Base offset | 2.5 mm |
 
 **Base offset** is a nonnegative distance in millimeters applied outward from the artwork footprint. The default adds a one-pixel-width border at the default pitch. The field accepts smaller distances, including zero to start with the artwork footprint itself. Then apply corner rounding, clamping where needed to keep the relief supported. Hide base controls when the base is disabled. Preview dimensions come from the resulting mesh.

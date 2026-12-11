@@ -8,14 +8,24 @@ import {
 import { CHUNK_SIZE, height, type Bounds, type Point, type Profile, type Tool, type VoxelModel } from './core/model.ts';
 import { isSelectionTool, type SelectionOverlay } from './core/selection.ts';
 import type { DisplayMesh } from './core/edit-mesh.ts';
-import type { PrintMesh } from './core/print.ts';
+import type { BackingOutline, PrintMesh } from './core/print.ts';
 import type { ReferenceImage } from './referenceImage.ts';
 import { SelectionDisplay } from './SelectionDisplay.ts';
+import { FeatureDisplay } from './FeatureDisplay.ts';
+import { featureOutlines, isFeatureTool, type Position, type PrintFeature } from './core/features.ts';
 
 export type CameraMode = 'flat' | 'isometric' | '3d';
 export type Target = Point & { occupied: boolean };
 export type StrokeHandler = (phase: 'start' | 'move' | 'finish', target?: Target, alternate?: boolean) => void;
 export type SelectionStrokeHandler = (phase: 'start' | 'move' | 'finish' | 'cancel', point?: Point) => void;
+export type FeatureEditing = {
+  features: readonly PrintFeature[];
+  selected?: string;
+  placing: boolean;
+  onSelect: (id?: string) => void;
+  onPlace: (point: Position) => void;
+  onDrag: (phase: 'move' | 'finish' | 'cancel', feature: PrintFeature, point?: Position) => void;
+};
 /** Props shared by the workspace and print views. */
 export type SceneProps = Pick<ViewportProps, 'model' | 'bounds' | 'profile' | 'tool' | 'appearance'>;
 type ViewportProps = {
@@ -36,6 +46,8 @@ type ViewportProps = {
   onStroke?: StrokeHandler;
   onSelectionStroke?: SelectionStrokeHandler;
   selection?: SelectionOverlay;
+  featureEditing?: FeatureEditing;
+  backing?: BackingOutline;
   reference?: ReferenceImage;
   movingReference?: boolean;
   onReferenceMove?: (x: number, y: number) => void;
@@ -166,6 +178,8 @@ export function Viewport(props: ViewportProps) {
     scene.add(hover);
     const selection = props.kind === 'workspace' ? new SelectionDisplay() : undefined;
     if (selection) scene.add(selection.group);
+    const featureDisplay = props.kind === 'workspace' ? new FeatureDisplay() : undefined;
+    if (featureDisplay) scene.add(featureDisplay.group);
 
     const center = new Vector3();
     const raycaster = new Raycaster();
@@ -178,6 +192,8 @@ export function Viewport(props: ViewportProps) {
     const canvasMeshes = new Map<string, { mesh: Mesh; data: DisplayMesh | PrintMesh }>();
     let lastChunks: ViewportProps['chunks'] | undefined;
     let lastExact: PrintMesh | undefined;
+    let lastFeatures: FeatureEditing | undefined;
+    let lastFeatureAppearance = '';
     let mode: CameraMode = props.mode;
     let appearance = '';
     let colors = readTokens(element);
@@ -193,7 +209,8 @@ export function Viewport(props: ViewportProps) {
     type PointerDrag = { id: number; x: number; y: number; alt: boolean };
     type SelectionDrag = { kind: 'selection'; start: Point; world: Vector3; pitch: number };
     type ReferenceDrag = { kind: 'reference'; image: HTMLImageElement; offsetX: number; offsetY: number };
-    let drag: (PointerDrag & ({ kind: 'draw' | 'pan' | 'orbit' } | SelectionDrag | ReferenceDrag)) | undefined;
+    type FeatureDrag = { kind: 'feature'; feature: PrintFeature; start: Position; moved: boolean };
+    let drag: (PointerDrag & ({ kind: 'draw' | 'pan' | 'orbit' } | SelectionDrag | ReferenceDrag | FeatureDrag)) | undefined;
 
     const invalidate = () => {
       if (!frame && !disposed) frame = requestAnimationFrame(() => {
@@ -251,6 +268,23 @@ export function Viewport(props: ViewportProps) {
         center.set((bounds.minX + bounds.maxX + 1) * profile.pitch / 2,
           (bounds.minY + bounds.maxY + 1) * profile.pitch / 2, sizeZ / 2);
       } else center.set(0, 0, 0);
+      const features = latest.current.featureEditing?.features;
+      const backing = latest.current.backing;
+      if (backing || features?.length) {
+        box.setFromCenterAndSize(center, new Vector3(sizeX, sizeY, sizeZ));
+        if (backing) {
+          for (const contour of backing.contours) {
+            for (const [x, y] of contour) box.expandByPoint(new Vector3(x + backing.origin[0], y + backing.origin[1], 0));
+          }
+        }
+        for (const feature of features ?? []) {
+          for (const [x, y] of featureOutlines(feature).outer) box.expandByPoint(new Vector3(x, y, 0));
+        }
+        box.getCenter(center);
+        sizeX = box.max.x - box.min.x;
+        sizeY = box.max.y - box.min.y;
+        sizeZ = box.max.z - box.min.z;
+      }
       if (reference?.visible) {
         const { position, scale } = reference;
         const min = new Vector3(position.x - scale.x / 2, position.y - scale.y / 2, position.z);
@@ -332,6 +366,17 @@ export function Viewport(props: ViewportProps) {
       grid.material.uniforms.pitch.value = next.profile.pitch;
       grid.material.uniforms.offset.value.set(center.x % (next.profile.pitch * 5), center.y % (next.profile.pitch * 5));
       selection?.sync(next.selection, next.profile.pitch, next.profile.layer, next.activeLayer, colors.hover);
+      const previousFeatures = lastFeatures;
+      const nextFeatures = next.featureEditing;
+      if (previousFeatures?.features !== nextFeatures?.features || previousFeatures?.selected !== nextFeatures?.selected
+        || next.appearance !== lastFeatureAppearance) {
+        featureDisplay?.sync(nextFeatures?.features ?? [], nextFeatures?.selected, colors.hover);
+        lastFeatureAppearance = next.appearance;
+      }
+      lastFeatures = nextFeatures;
+      featureDisplay?.syncBacking(nextFeatures && next.backing, next.profile.baseColor);
+      if (!nextFeatures) canvas.style.cursor = '';
+      if (isFeatureTool(next.tool)) hover.visible = false;
       syncReference(next);
       if (next.mode !== mode) {
         mode = next.mode;
@@ -359,6 +404,27 @@ export function Viewport(props: ViewportProps) {
       if (!pointRay(event).intersectPlane(dragPlane, dragHit)) return;
       return { x: active.start.x + Math.round((dragHit.x - active.world.x) / active.pitch),
         y: active.start.y + Math.round((dragHit.y - active.world.y) / active.pitch), z: active.start.z };
+    }
+
+    const featurePlane = new Plane(new Vector3(0, 0, 1));
+    function featurePoint(event: PointerEvent): Position | undefined {
+      if (pointRay(event).intersectPlane(featurePlane, hit)) return { x: hit.x, y: hit.y };
+    }
+
+    function dragFeature(event: PointerEvent, active: PointerDrag & FeatureDrag, finished = false) {
+      const editing = latest.current.featureEditing;
+      if (!editing) return;
+      active.moved ||= Math.hypot(event.clientX - active.x, event.clientY - active.y) > 2;
+      if (!active.moved) return;
+      const point = featurePoint(event);
+      if (!point) {
+        if (finished) editing.onDrag('cancel', active.feature);
+        return;
+      }
+      editing.onDrag(finished ? 'finish' : 'move', active.feature, {
+        x: active.feature.x + point.x - active.start.x,
+        y: active.feature.y + point.y - active.start.y,
+      });
     }
 
     function moveReference(event: PointerEvent, active: ReferenceDrag) {
@@ -439,6 +505,20 @@ export function Viewport(props: ViewportProps) {
         showTarget();
         return;
       }
+      if (action === 'draw' && isFeatureTool(tool)) {
+        const editing = latest.current.featureEditing;
+        if (event.button !== 0 || !editing) return;
+        const point = featurePoint(event);
+        if (!point) return;
+        if (editing.placing) { editing.onPlace(point); return; }
+        const feature = featureDisplay?.pick(point);
+        editing.onSelect(feature?.id);
+        if (!feature) return;
+        canvas.setPointerCapture(event.pointerId);
+        drag = { ...gesture, kind: 'feature', feature, start: point, moved: false };
+        showTarget();
+        return;
+      }
       if (action === 'draw' && (isSelectionTool(tool) || tool === 'move')) {
         if (event.button !== 0) return;
         const start = pick(event);
@@ -480,6 +560,16 @@ export function Viewport(props: ViewportProps) {
         latest.current.onSelectionStroke?.('move', selectionPoint(event, drag));
       } else if (drag?.kind === 'reference') {
         moveReference(event, drag);
+      } else if (drag?.kind === 'feature') {
+        dragFeature(event, drag);
+      } else if (isFeatureTool(latest.current.tool)) {
+        const editing = latest.current.featureEditing;
+        if (editing && !editing.placing && !latest.current.movingReference && !latest.current.orbitTool) {
+          const point = featurePoint(event);
+          if (point && featureDisplay?.pick(point)) { canvas.style.cursor = 'move'; return; }
+        }
+        canvas.style.cursor = '';
+        showTarget();
       } else if (latest.current.movingReference && !drag) {
         showTarget();
       } else if (latest.current.kind === 'workspace') {
@@ -497,6 +587,10 @@ export function Viewport(props: ViewportProps) {
         else latest.current.onSelectionStroke?.('cancel');
       }
       if (drag.kind === 'reference' && event.type === 'pointerup') moveReference(event, drag);
+      if (drag.kind === 'feature') {
+        if (event.type === 'pointerup') dragFeature(event, drag, true);
+        else latest.current.featureEditing?.onDrag('cancel', drag.feature);
+      }
       drag = undefined;
       if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
     }
@@ -543,6 +637,7 @@ export function Viewport(props: ViewportProps) {
         reference.material.dispose();
       }
       selection?.dispose();
+      featureDisplay?.dispose();
       material.dispose();
       renderer.dispose();
       canvas.remove();

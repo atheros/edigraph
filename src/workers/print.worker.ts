@@ -1,12 +1,13 @@
 import wasmUrl from 'manifold-3d/manifold.wasm?url';
 import { buildPrintMesh, type PrintMesh } from '../core/print.ts';
 import type { Cell, Profile } from '../core/model.ts';
+import type { PrintFeature } from '../core/features.ts';
 import { write3mf } from '../exporters/3mf.ts';
 import { write3mfParts } from '../exporters/3mf-parts.ts';
 import { writeStl } from '../exporters/stl.ts';
 import type { ModelFormat } from '../exporters/types.ts';
 
-type Snapshot = { key: string; cells: Cell[]; profile: Profile };
+type Snapshot = { key: string; cells: Cell[]; profile: Profile; features: PrintFeature[] };
 export type PrintRequest =
   | ({ kind: 'preview' } & Snapshot)
   | ({ kind: 'export'; format: ModelFormat; title: string; ticket: number } & Snapshot);
@@ -19,13 +20,13 @@ let cached: { key: string; mesh: Promise<PrintMesh> } | undefined;
 self.onmessage = async ({ data }: MessageEvent<PrintRequest>) => {
   try {
     if (data.kind === 'export' && data.format === '3mf-parts') {
-      const mesh = await buildPrintMesh(data.cells, data.profile, wasmUrl, true);
+      const mesh = await buildPrintMesh(data.cells, data.profile, wasmUrl, true, data.features);
       const bytes = write3mfParts(mesh, data.title);
       self.postMessage({ kind: 'export', ticket: data.ticket, bytes } satisfies PrintReply, { transfer: [bytes.buffer] });
       return;
     }
     if (cached?.key !== data.key) {
-      const mesh = buildPrintMesh(data.cells, data.profile, wasmUrl);
+      const mesh = buildPrintMesh(data.cells, data.profile, wasmUrl, false, data.features);
       cached = { key: data.key, mesh };
       void mesh.catch(() => { if (cached?.mesh === mesh) cached = undefined; });
     }

@@ -1,4 +1,5 @@
 import createManifold, { type CrossSection, type Manifold, type ManifoldToplevel, type Vec2 } from 'manifold-3d';
+import { featureOutlines, type PrintFeature } from './features.ts';
 import { cellKey, colorAt, height, type Cell, type Color, type Profile } from './model.ts';
 
 type MeshGeometry = {
@@ -6,6 +7,7 @@ type MeshGeometry = {
   indices: Uint32Array;
 };
 export type PrintPart = MeshGeometry & { color: number };
+export type BackingOutline = { origin: [number, number]; contours: Vec2[][] };
 export type PrintMesh = MeshGeometry & {
   colors: Uint32Array;
   min: [number, number, number];
@@ -13,6 +15,7 @@ export type PrintMesh = MeshGeometry & {
   origin: [number, number];
   triangleCount: number;
   parts?: PrintPart[];
+  backing?: BackingOutline;
 };
 
 let runtime: Promise<ManifoldToplevel> | undefined;
@@ -73,8 +76,12 @@ function readSolid(solid: Manifold) {
   return { mesh, positions, indices };
 }
 
-export async function buildPrintMesh(cells: readonly Cell[], profile: Profile, wasmUrl?: string, includeParts = false): Promise<PrintMesh> {
+export async function buildPrintMesh(cells: readonly Cell[], profile: Profile, wasmUrl?: string, includeParts = false,
+  features: readonly PrintFeature[] = []): Promise<PrintMesh> {
   if (!cells.length) throw new Error('Draw at least one voxel to export a model.');
+  if (features.length && (!profile.baseEnabled || profile.baseThickness <= 0)) {
+    throw new Error('Enable the base to print magnet pockets and keychain loops.');
+  }
   const { CrossSection, Manifold } = await loadGeometry(wasmUrl);
   const { pitch, layer } = profile;
   const baseHeight = profile.baseEnabled ? profile.baseThickness : 0;
@@ -101,6 +108,8 @@ export async function buildPrintMesh(cells: readonly Cell[], profile: Profile, w
   const bodies: Manifold[] = [];
   const colorsById = new Map<number, number>();
   const bodiesByColor = new Map<number, Manifold[]>();
+  const origin: [number, number] = [minX * pitch, minY * pitch];
+  let baseContours: Vec2[][] | undefined;
   const own = (section: CrossSection) => { sections.add(section); return section; };
   const release = (section: CrossSection) => { if (sections.delete(section)) section.delete(); };
 
@@ -145,6 +154,60 @@ export async function buildPrintMesh(cells: readonly Cell[], profile: Profile, w
     } finally { extruded.delete(); }
   }
 
+  function addBase(backing: CrossSection) {
+    const pockets: { depth: number; section: CrossSection }[] = [];
+    const openings: CrossSection[] = [];
+    const interior = features.some(feature => feature.kind === 'magnet') ? offset(backing, -0.001, 'Miter') : backing;
+    let footprint = backing;
+    let magnets = 0;
+    let loops = 0;
+    for (const feature of features) {
+      const { outer, hole } = featureOutlines(feature, origin);
+      const outline = own(new CrossSection([outer]));
+      if (feature.kind === 'magnet') {
+        magnets++;
+        if (feature.depth >= baseHeight) throw new Error(`Magnet ${magnets} must be shallower than the base thickness.`);
+        const outside = own(outline.subtract(interior));
+        if (!outside.isEmpty()) throw new Error(`Move magnet ${magnets} fully inside the base or reduce its size.`);
+        release(outside);
+        pockets.push({ depth: feature.depth, section: outline });
+      } else if (hole) {
+        loops++;
+        const opening = own(new CrossSection([hole]));
+        const loop = own(outline.subtract(opening));
+        const overlap = own(loop.intersect(backing));
+        if (overlap.area() <= 1e-8) throw new Error(`Move keychain loop ${loops} until its frame overlaps the base.`);
+        footprint = own(footprint.add(loop));
+        openings.push(opening);
+        release(overlap);
+        release(loop);
+        release(outline);
+      }
+    }
+
+    for (const [index, opening] of openings.entries()) {
+      const obstruction = own(opening.intersect(footprint));
+      if (obstruction.area() > 1e-8) {
+        throw new Error(`Move keychain loop ${index + 1} until its hole clears the base and other loops.`);
+      }
+      release(obstruction);
+    }
+    let start = 0;
+    const ends = [...new Set(pockets.map(pocket => pocket.depth))].sort((a, b) => a - b);
+    for (const end of [...ends, baseHeight]) {
+      let slab = footprint;
+      for (const pocket of pockets) {
+        if (pocket.depth < end) continue;
+        const cut = own(slab.subtract(pocket.section));
+        if (slab !== footprint) release(slab);
+        slab = cut;
+      }
+      addBody(slab, start, end, profile.baseColor);
+      if (slab !== footprint) release(slab);
+      start = end;
+    }
+  }
+
   try {
     let lower: CrossSection | undefined;
     for (let slab = 0; slab + 1 < levels.length; slab++) {
@@ -186,7 +249,8 @@ export async function buildPrintMesh(cells: readonly Cell[], profile: Profile, w
         const border = offset(raw, profile.baseOffset, 'Miter');
         const roundedBase = rounded(border, profile.baseOuter, profile.baseInner);
         const supportedBase = own(roundedBase.add(section));
-        addBody(supportedBase, 0, baseHeight, profile.baseColor);
+        baseContours = supportedBase.toPolygons();
+        addBase(supportedBase);
         release(supportedBase);
         release(roundedBase);
         release(border);
@@ -249,7 +313,8 @@ export async function buildPrintMesh(cells: readonly Cell[], profile: Profile, w
           return { color, positions, indices };
         } finally { part.delete(); }
       }) : undefined;
-      return { positions, indices, colors, min, max, origin: [minX * pitch, minY * pitch], triangleCount: colors.length, parts };
+      return { positions, indices, colors, min, max, origin, triangleCount: colors.length, parts,
+        backing: baseContours && { origin, contours: baseContours } };
     } finally { solid.delete(); }
   } finally {
     for (const section of sections) section.delete();

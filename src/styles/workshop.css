@@ -78,8 +78,8 @@
     height: 72px; flex-direction: column; align-items: flex-start; justify-content: space-between; padding: 10px 12px;
     border-bottom: 1px solid var(--rule); text-align: left;
   }
-  & .tool-tile:nth-child(odd) { border-right: 1px solid var(--rule); }
-  & .tool-tile[data-tool="move"] { grid-column: 1 / -1; height: 42px; flex-direction: row; align-items: center; justify-content: flex-start; gap: 10px; border: 0; }
+  & .tool-tile:nth-child(odd):nth-child(-n + 8), & .tool-tile[data-tool="magnet"] { border-right: 1px solid var(--rule); }
+  & .tool-tile[data-tool="move"] { grid-column: 1 / -1; height: 42px; flex-direction: row; align-items: center; justify-content: flex-start; gap: 10px; }
   & .tool-tile:hover:not([aria-pressed="true"]) { background: var(--hover); }
   & .tool-label { font-weight: 500; }
   & .tool-tile kbd { position: absolute; right: 10px; top: 10px; font: 11px var(--font-mono); color: var(--muted); }

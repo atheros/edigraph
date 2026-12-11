@@ -7,11 +7,13 @@ import {
   type Color, type Profile, type Project, type Tool, type VoxelSpan,
 } from './core/model.ts';
 import { isSelectionTool } from './core/selection.ts';
+import { isFeatureTool } from './core/features.ts';
 import type { DisplayMesh } from './core/edit-mesh.ts';
 import type { ModelFormat } from './exporters/types.ts';
-import type { PrintMesh } from './core/print.ts';
+import type { BackingOutline, PrintMesh } from './core/print.ts';
 import { openNativeProject, saveBytes } from './files.ts';
 import { PrintPanel } from './panels/PrintPanel.tsx';
+import { FeaturePanel } from './panels/FeaturePanel.tsx';
 import { Panel } from './components/Panel.tsx';
 import type { ProfileChange } from './panels/ProfileForm.tsx';
 import { ReferenceImageControls } from './panels/ReferenceImageControls.tsx';
@@ -23,6 +25,7 @@ import { Workspace } from './panels/Workspace.tsx';
 import { readReferenceImage, type ReferenceImage } from './referenceImage.ts';
 import { ThemeContext } from './ThemeContext.ts';
 import { useVoxelSelection } from './useVoxelSelection.ts';
+import { usePrintFeatures } from './usePrintFeatures.ts';
 import type { CameraMode, Target } from './Viewport.tsx';
 import type { EditReply, EditRequest } from './workers/edit.worker.ts';
 import type { PrintReply, PrintRequest } from './workers/print.worker.ts';
@@ -61,11 +64,12 @@ function useAppearance() {
 
 export function App() {
   const [initial] = useState(exampleProject);
-  const [initialModel] = useState(() => new VoxelModel(initial.cells));
+  const [initialModel] = useState(() => new VoxelModel(initial.cells, undefined, initial.features));
   const model = useRef(initialModel);
   const generation = useRef(0);
   const [appearance, setAppearance, appearanceKey] = useAppearance();
   const [revision, setRevision] = useState(0);
+  const [voxelRevision, setVoxelRevision] = useState(0);
   const [, refreshHistory] = useState(0);
   const [bounds, setBounds] = useState(() => model.current.bounds());
   const [profile, setProfile] = useState(initial.profile);
@@ -84,6 +88,7 @@ export function App() {
   const [full, setFull] = useState(emptyMeshes);
   const [sliced, setSliced] = useState(emptyMeshes);
   const [print, setPrint] = useState<{ key: string; mesh?: PrintMesh; error?: string }>();
+  const [backing, setBacking] = useState<{ key: string; outline: BackingOutline }>();
   const [status, setStatus] = useState('');
   const [exporting, setExporting] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -98,6 +103,8 @@ export function App() {
   const pendingExport = useRef<{ id: number; filename: string; mime: string } | null>(null);
   const { name: _profileName, colorMode: _colorMode, ...geometryProfile } = profile;
   const buildKey = `${generation.current}:${revision}:${JSON.stringify(geometryProfile)}`;
+  const backingKey = JSON.stringify([generation.current, voxelRevision, profile.pitch, profile.baseOffset,
+    profile.baseOuter, profile.baseInner, profile.reliefOuter, profile.reliefInner]);
   // Saved state: the document is clean while it matches what was last saved or loaded.
   const documentKey = `${buildKey}:${name}:${profile.name}:${profile.colorMode}:${palette.join()}`;
   const [savedKey, setSavedKey] = useState(documentKey);
@@ -107,8 +114,8 @@ export function App() {
     markClean.current = false;
     setSavedKey(documentKey);
   });
-  const settings = useRef({ profile, activeLayer, buildKey });
-  settings.current = { profile, activeLayer, buildKey };
+  const settings = useRef({ profile, activeLayer, buildKey, backingKey });
+  settings.current = { profile, activeLayer, buildKey, backingKey };
 
   function sendMeshes(keys: Iterable<string>, reset = false) {
     const current = settings.current;
@@ -122,6 +129,7 @@ export function App() {
     changed.forEach(key => editQueue.current.add(key));
     setBounds(model.current.bounds());
     setRevision(value => value + 1);
+    setVoxelRevision(value => value + 1);
     if (!editFrame.current) editFrame.current = requestAnimationFrame(() => {
       editFrame.current = 0;
       sendMeshes(editQueue.current);
@@ -151,6 +159,9 @@ export function App() {
     },
     onError: setStatus,
   });
+  const attachments = usePrintFeatures({
+    model: model.current, tool, profile, bounds, onEdit: () => setRevision(value => value + 1),
+  });
 
   useEffect(() => {
     const edit = new Worker(new URL('./workers/edit.worker.ts', import.meta.url), { type: 'module' });
@@ -169,7 +180,10 @@ export function App() {
     };
     printer.onmessage = async ({ data }: MessageEvent<PrintReply>) => {
       if (data.kind === 'preview') {
-        if (settings.current.buildKey === data.key) setPrint(data);
+        if (settings.current.buildKey === data.key) {
+          setPrint(data);
+          if (data.mesh?.backing) setBacking({ key: settings.current.backingKey, outline: data.mesh.backing });
+        }
         return;
       }
       const request = pendingExport.current;
@@ -198,7 +212,7 @@ export function App() {
   useEffect(() => {
     if (!bounds) return;
     const handle = window.setTimeout(() => {
-      const request: PrintRequest = { kind: 'preview', key: buildKey, cells: model.current.cells(), profile };
+      const request: PrintRequest = { kind: 'preview', key: buildKey, cells: model.current.cells(), profile, features: model.current.features() };
       printWorker.current?.postMessage(request);
     }, 140);
     return () => window.clearTimeout(handle);
@@ -206,12 +220,13 @@ export function App() {
 
   function replaceProject(project: Project) {
     selection.clear();
+    attachments.reset();
     removeReference();
     generation.current++;
     cancelAnimationFrame(editFrame.current);
     editFrame.current = 0;
     editQueue.current.clear();
-    model.current = new VoxelModel(project.cells);
+    model.current = new VoxelModel(project.cells, undefined, project.features);
     setName(project.name);
     setProfile(project.profile);
     setPalette(project.palette);
@@ -221,6 +236,7 @@ export function App() {
     setFull(emptyMeshes);
     setSliced(emptyMeshes);
     setPrint(undefined);
+    setBacking(undefined);
     setRevision(value => value + 1);
     setFit(value => value + 1);
     setPrintFit(value => value + 1);
@@ -236,6 +252,7 @@ export function App() {
   function chooseTool(next: Tool) {
     if (isSelectionTool(next)) selection.leaveMove();
     else if (next !== 'move') selection.clear();
+    if (next !== tool) attachments.reset();
     setTool(next);
     setOrbitTool(false);
     setMovingReference(false);
@@ -248,7 +265,7 @@ export function App() {
       lastStroke.current = undefined;
       return;
     }
-    if (isSelectionTool(tool) || tool === 'move') return;
+    if (isSelectionTool(tool) || isFeatureTool(tool) || tool === 'move') return;
     if (phase === 'start') {
       stroke.current.clear();
       lastStroke.current = undefined;
@@ -303,17 +320,25 @@ export function App() {
   function undo() {
     if (selection.pasting) { selection.cancel(); return; }
     selection.clear();
-    patchMeshes(model.current.undo());
+    replayHistory('undo');
   }
   function redo() {
     selection.clear();
-    patchMeshes(model.current.redo());
+    replayHistory('redo');
+  }
+  function replayHistory(action: 'undo' | 'redo') {
+    const current = model.current;
+    const before = current.revision;
+    const chunks = current[action]();
+    if (chunks.size) patchMeshes(chunks);
+    else if (current.revision !== before) setRevision(value => value + 1);
   }
   function newProject() {
     replaceProject({ version: 1, name: 'Untitled', cells: [], profile: { ...DEFAULT_PROFILE }, palette: [...DEFAULT_PALETTE] });
   }
   async function saveProject() {
-    const project: Project = { version: 1, name, profile, palette, cells: model.current.cells() };
+    const features = model.current.features();
+    const project: Project = { version: 1, name, profile, palette, cells: model.current.cells(), ...(features.length && { features }) };
     const key = documentKey;
     try {
       if (await saveBytes(writeProject(project), `${safeName(name)}.edigraph`, 'application/json')) {
@@ -359,7 +384,8 @@ export function App() {
     const id = ++ticket.current;
     const suffix = format === '3mf-parts' ? '-parts.3mf' : `.${format}`;
     pendingExport.current = { id, filename: `${safeName(name)}${suffix}`, mime: format === 'stl' ? 'model/stl' : 'model/3mf' };
-    const request: PrintRequest = { kind: 'export', key: buildKey, cells: model.current.cells(), profile, format, title: name, ticket: id };
+    const request: PrintRequest = { kind: 'export', key: buildKey, cells: model.current.cells(), profile,
+      features: model.current.features(), format, title: name, ticket: id };
     printWorker.current.postMessage(request);
   }
 
@@ -388,7 +414,14 @@ export function App() {
           setMovingReference(false);
           return;
         }
-        if (key === 'escape') selection.cancel();
+        if (key === 'escape') {
+          selection.cancel();
+          attachments.reset();
+        }
+        if (key === 'delete' && attachments.selected) {
+          event.preventDefault();
+          attachments.remove();
+        }
         if (key === 'enter' && selection.pasting) {
           event.preventDefault();
           if (!event.repeat) selection.place();
@@ -418,6 +451,15 @@ export function App() {
     mode={mode} onMode={next => { setMode(next); setOrbitTool(false); }} />;
   let dockOptions = null;
   let workspaceOptions = null;
+  let featurePanel = null;
+  if (isFeatureTool(tool)) {
+    featurePanel = <FeaturePanel tool={tool} features={attachments.features} selected={attachments.selected}
+      placing={attachments.placing} available={attachments.available} unavailableHint={attachments.unavailableHint}
+      rotationPreview={attachments.rotationPreview}
+      onAdd={() => { setOrbitTool(false); setMovingReference(false); attachments.add(); }}
+      onSelect={attachments.select} onChange={attachments.change} onDelete={attachments.remove}
+      onCenter={attachments.center} onPreview={attachments.preview} />;
+  }
   if (isSelectionTool(tool) && !orbitTool) {
     const options = <SelectionOptions depth={selection.depth} onChange={selection.setDepth} />;
     if (appearance.theme === 'arcade') dockOptions = <Panel className="selection-panel" title="Selection">{options}</Panel>;
@@ -450,6 +492,8 @@ export function App() {
       onOrbitTool={() => { setOrbitTool(value => !value); setMovingReference(false); }}
       fit={fit} onFit={() => setFit(value => value + 1)} onStroke={applyStroke} onSelectionStroke={selection.onStroke}
       selection={selection.overlay} selectionOptions={workspaceOptions} selectionActions={selectionActions}
+      featureEditing={attachments.editing} featurePanel={featurePanel}
+      backing={attachments.editing && bounds && profile.baseEnabled && backing?.key === backingKey ? backing.outline : undefined}
       reference={reference} movingReference={movingReference} referenceControls={referenceControls}
       onLoadReference={file => void loadReference(file)}
       onReferenceMove={(x, y) => setReference(value => value && { ...value, x, y })}

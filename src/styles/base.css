@@ -87,6 +87,18 @@ label.color-chip { cursor: pointer; overflow: hidden; }
 .workspace-toolbar { display: flex; flex-wrap: wrap; align-items: center; flex: none; }
 .workspace-selection { display: flex; flex-wrap: wrap; align-items: center; flex: none; }
 .workspace-selection:empty { display: none; }
+.feature-panel { width: 100%; padding: 6px 10px; }
+.feature-actions, .feature-fields, .feature-select { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.feature-actions .selection-place { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; }
+.feature-actions select, .feature-select select { max-width: 100%; font: inherit; color: inherit; background: var(--panel); }
+.feature-hint { font-size: 0.88em; }
+.feature-fields { margin-top: 6px; }
+.feature-fields .number-row { gap: 5px; }
+.feature-fields .measurement input { width: 52px; }
+.feature-centering, .feature-rotation { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.feature-centering button { min-height: 28px; padding: 2px 6px; border: 1px solid currentColor; border-radius: 4px; font-size: 0.88em; }
+.feature-centering button:hover { background: var(--hover, var(--raised)); }
+.feature-rotation input[type="range"] { width: 100px; accent-color: var(--accent, var(--cyan)); }
 .selection-options, .selection-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .selection-options { flex: none; max-width: 100%; }
 .selection-actions { flex: 1 1 auto; }

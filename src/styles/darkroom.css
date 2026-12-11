@@ -71,6 +71,7 @@
   & .tool-dock { align-items: center; padding: 12px 0; background: var(--panel); border-right: 1px solid var(--line); }
   & .tool-dock .panel-header { display: none; }
   & .tool-dock .panel { align-items: center; width: 100%; }
+  & .tools-panel { flex: none; }
   & .tool-grid { display: flex; flex-direction: column; gap: 4px; }
   & .tool-tile { width: 44px; height: 44px; align-items: center; justify-content: center; border-radius: 10px; color: var(--soft); }
   & .tool-tile:hover { background: var(--raised); color: var(--ink); }
@@ -111,6 +112,8 @@
   & .workspace { background: var(--bg); }
   & .workspace-stage { background: var(--bg); }
   & .workspace-selection { gap: 4px 12px; padding: 5px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  & .feature-panel { padding: 4px 0; }
+  & .feature-panel select { min-height: 28px; padding: 0 6px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--raised); }
   & .selection-options .segments button, & .selection-options .layer-field input { height: 25px; }
   & .selection-options .segments, & .selection-options .layer-field { min-height: 32px; }
   & .selection-options .layer-field { height: 32px; }
@@ -188,7 +191,8 @@
 }
 
 @media (max-height: 760px) {
-  [data-theme="darkroom"] .tool-tile { height: 36px; }
+  [data-theme="darkroom"] .tool-grid { gap: 3px; }
+  [data-theme="darkroom"] .tool-tile { height: 34px; }
 }
 
 @media (max-width: 1180px) {

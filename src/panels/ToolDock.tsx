@@ -1,6 +1,6 @@
 import type { ComponentType, ReactNode } from 'react';
 import {
-  IconArrowsMove, IconBrush, IconBucketDroplet, IconColorPicker, IconCube, IconHammer, IconLasso, IconMarquee, IconPick,
+  IconArrowsMove, IconBrush, IconBucketDroplet, IconColorPicker, IconCube, IconHammer, IconKey, IconLasso, IconMagnet, IconMarquee, IconPick,
 } from '@tabler/icons-react';
 import { Panel } from '../components/Panel.tsx';
 import type { Tool } from '../core/model.ts';
@@ -18,6 +18,8 @@ export const TOOLS: readonly ToolInfo[] = [
   { id: 'box-select', label: 'Box Select', Icon: IconMarquee, key: 'S', description: 'drag a rectangle to select voxels' },
   { id: 'lasso-select', label: 'Lasso', Icon: IconLasso, key: 'L', description: 'draw a freehand outline to select voxels' },
   { id: 'move', label: 'Move', Icon: IconArrowsMove, key: 'M', description: 'drag selected voxels across the workspace' },
+  { id: 'magnet', label: 'Magnet', Icon: IconMagnet, key: 'N', description: 'carve a magnet pocket under the base' },
+  { id: 'keychain', label: 'Keychain', Icon: IconKey, key: 'K', description: 'attach a loop for a split ring' },
 ];
 
 export function toolForKey(key: string): Tool | undefined {
