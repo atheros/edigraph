@@ -1,6 +1,16 @@
 import { readFeatures, type FeatureTool, type PrintFeature } from './features.ts';
 
 export type Color = `#${string}`;
+export type PaletteEntry = { color: Color; name: string };
+export type PaletteNames = Partial<Record<Color, string>>;
+export type PaletteChange = {
+  index: number;
+  before?: PaletteEntry;
+  after?: PaletteEntry;
+  recolorsBase?: boolean;
+};
+type HistorySide = 'before' | 'after';
+type PaletteReplay = (change: PaletteChange, side: HistorySide) => void;
 export type DrawingTool = 'paint' | 'deposit' | 'erase' | 'crush' | 'fill' | 'pick';
 export type SelectionTool = 'box-select' | 'lasso-select';
 export type Tool = DrawingTool | SelectionTool | FeatureTool | 'cursor' | 'move';
@@ -30,6 +40,7 @@ export type Project = {
   cells: Cell[];
   profile: Profile;
   palette: Color[];
+  paletteNames?: PaletteNames;
   features?: PrintFeature[];
 };
 
@@ -48,6 +59,24 @@ export const DEFAULT_PROFILE: Profile = {
   colorMode: 'indexed',
 };
 export const DEFAULT_PALETTE: Color[] = ['#197345', '#ffd24a', '#eb404b', '#292631', '#fff3d4'];
+const defaultPaletteNames: PaletteNames = {
+  '#197345': 'Pine Green', '#ffd24a': 'Gold', '#eb404b': 'Red', '#292631': 'Charcoal', '#fff3d4': 'Cream',
+};
+
+export function paletteEntries(colors: readonly Color[], names?: PaletteNames): PaletteEntry[] {
+  const used = new Set(Object.values(names ?? {}));
+  return colors.map((color, index) => {
+    let name = names?.[color] ?? defaultPaletteNames[color];
+    if (!name) {
+      let number = index + 1;
+      while (used.has(`Color ${number}`)) number++;
+      name = `Color ${number}`;
+      used.add(name);
+    }
+    return { color, name };
+  });
+}
+
 export const CHUNK_SIZE = 24;
 export const MAX_LAYER = 65535;
 const MAX_COORDINATE = 2 ** 31 - 1;
@@ -69,6 +98,16 @@ function append(runs: Run[], count: number, color: Color) {
   const last = runs.at(-1);
   if (last?.color === color) last.count += count;
   else runs.push({ count, color });
+}
+
+export function recolorColumn(runs: Column, from: Color, to?: Color): Column {
+  if (from === to || !runs.some(run => run.color === from)) return runs;
+  const result: Run[] = [];
+  for (const { count, color } of runs) {
+    const next = color === from ? to : color;
+    if (next) append(result, count, next);
+  }
+  return result;
 }
 
 export function sliceColumn(runs: Column, start: number, end: number): Column {
@@ -116,7 +155,7 @@ function editRun(runs: Column, z: number, color?: Color): Column {
 }
 
 type Delta = { x: number; y: number; before: Column; after: Column };
-type HistoryEntry = { columns: Delta[]; size: number }
+type HistoryEntry = { columns: Delta[]; size: number; palette?: PaletteChange }
   | { id: string; before?: PrintFeature; after?: PrintFeature; size: 1 };
 
 export class VoxelModel {
@@ -125,20 +164,23 @@ export class VoxelModel {
   private readonly future: HistoryEntry[] = [];
   private readonly printFeatures = new Map<string, PrintFeature>();
   private readonly historyLimit: number;
+  private swatches: readonly PaletteEntry[];
   private stroke?: Map<string, Delta>;
   private pastSize = 0;
   private boundsCache?: Bounds;
   private boundsDirty = false;
   revision = 0;
 
-  constructor(cells: Iterable<Cell> = [], historyLimit = 1000, features: Iterable<PrintFeature> = []) {
+  constructor(cells: Iterable<Cell> = [], historyLimit = 1000, features: Iterable<PrintFeature> = [], palette: readonly PaletteEntry[] = []) {
     this.historyLimit = historyLimit;
+    this.swatches = [...palette];
     for (const cell of cells) this.store(cell.x, cell.y, cell.runs);
     for (const feature of features) this.printFeatures.set(feature.id, feature);
   }
 
   get canUndo() { return this.past.length > 0; }
   get canRedo() { return this.future.length > 0; }
+  get palette() { return this.swatches; }
   get chunkKeys() { return [...this.chunks.keys()]; }
 
   get(x: number, y: number): Column {
@@ -150,6 +192,69 @@ export class VoxelModel {
   chunk(key: string): Cell[] { return [...(this.chunks.get(key)?.values() ?? [])]; }
   cells(): Cell[] { return [...this.chunks.values()].flatMap(chunk => [...chunk.values()]); }
   features(): PrintFeature[] { return [...this.printFeatures.values()]; }
+
+  /** Include the colors brought in by a paste or by switching to indexed mode. */
+  includePaletteColors(colors: Iterable<Color>) {
+    const allColors = new Set(this.swatches.map(entry => entry.color));
+    for (const color of colors) allColors.add(color);
+    if (allColors.size === this.swatches.length) return;
+    this.swatches = paletteEntries([...allColors], Object.fromEntries(this.swatches.map(entry => [entry.color, entry.name])));
+  }
+
+  addPaletteColor({ color, name }: PaletteEntry) {
+    if (this.swatches.some(entry => entry.color === color)) return;
+    const index = this.swatches.length;
+    const names = Object.fromEntries(this.swatches.map(entry => [entry.color, entry.name]));
+    if (name.trim()) names[color] = name.trim();
+    const after = paletteEntries([...this.swatches.map(entry => entry.color), color], names)[index];
+    this.finish();
+    this.commitPalette({ index, after }, []);
+  }
+
+  /** Edit a swatch and its voxel runs together. Omitting the replacement deletes that color. */
+  editPaletteColor(color: Color, replacement?: PaletteEntry, baseColor?: Color) {
+    const index = this.swatches.findIndex(entry => entry.color === color);
+    if (index < 0) return;
+    const before = this.swatches[index];
+    if (replacement) {
+      const nextColor = replacement.color;
+      const name = replacement.name.trim();
+      const duplicate = this.swatches.some(entry => entry.color !== color && entry.color === nextColor);
+      if (!name || duplicate || (nextColor === color && name === before.name)) return;
+      replacement = { color: nextColor, name };
+    }
+    this.finish();
+    const change: PaletteChange = { index, before, after: replacement,
+      recolorsBase: Boolean(replacement && replacement.color !== color && color === baseColor) };
+    const chunks = new Set<string>();
+    const columns: Delta[] = [];
+    if (replacement?.color !== color) {
+      for (const [key, chunk] of this.chunks) {
+        for (const { x, y, runs } of chunk.values()) {
+          const after = recolorColumn(runs, color, replacement?.color);
+          if (after === runs) continue;
+          columns.push({ x, y, before: runs, after });
+          this.store(x, y, after);
+          chunks.add(key);
+        }
+      }
+    }
+    this.commitPalette(change, columns);
+    return { change, chunks };
+  }
+
+  private commitPalette(change: PaletteChange, columns: Delta[]) {
+    this.storePalette(change, 'after');
+    this.record({ columns, size: columns.length + 1, palette: change });
+    this.revision++;
+  }
+
+  private storePalette(change: PaletteChange, side: HistorySide) {
+    const swatches = this.swatches.filter(entry => entry.color !== change.before?.color && entry.color !== change.after?.color);
+    const entry = change[side];
+    if (entry) swatches.splice(change.index, 0, entry);
+    this.swatches = swatches;
+  }
 
   editFeature(id: string, after?: PrintFeature) {
     const before = this.printFeatures.get(id);
@@ -276,8 +381,8 @@ export class VoxelModel {
     return changed;
   }
 
-  undo() { return this.replay(this.past, this.future, 'before'); }
-  redo() { return this.replay(this.future, this.past, 'after'); }
+  undo(onPalette?: PaletteReplay) { return this.replay(this.past, this.future, 'before', onPalette); }
+  redo(onPalette?: PaletteReplay) { return this.replay(this.future, this.past, 'after', onPalette); }
 
   private fill({ x, y, z }: Point, from: Color, to: Color, changed: Set<string>) {
     const queue = [[x, y]];
@@ -324,7 +429,7 @@ export class VoxelModel {
     }
   }
 
-  private replay(from: HistoryEntry[], to: HistoryEntry[], side: 'before' | 'after') {
+  private replay(from: HistoryEntry[], to: HistoryEntry[], side: HistorySide, onPalette?: PaletteReplay) {
     this.finish();
     const changes = from.pop();
     const changed = new Set<string>();
@@ -333,6 +438,10 @@ export class VoxelModel {
       for (const item of changes.columns) {
         this.store(item.x, item.y, item[side]);
         changed.add(chunkKey(item.x, item.y));
+      }
+      if (changes.palette) {
+        this.storePalette(changes.palette, side);
+        onPalette?.(changes.palette, side);
       }
     } else this.storeFeature(changes.id, changes[side]);
     to.push(changes);
@@ -365,6 +474,20 @@ export function readProject(text: string): Project {
     || typeof profile.baseEnabled !== 'boolean' || typeof profile.name !== 'string') {
     throw new Error('The project has an invalid print profile.');
   }
+  profile.baseColor = profile.baseColor.toLowerCase() as Color;
+  const palette = [...new Set(project.palette.map(color => color.toLowerCase() as Color))];
+  let paletteNames: PaletteNames | undefined;
+  if (project.paletteNames !== undefined) {
+    const invalid = () => new Error('The project has invalid palette names.');
+    if (!project.paletteNames || typeof project.paletteNames !== 'object' || Array.isArray(project.paletteNames)) throw invalid();
+    const colors = new Set(palette);
+    paletteNames = {};
+    for (const [key, name] of Object.entries(project.paletteNames)) {
+      if (!isColor(key) || typeof name !== 'string' || !name.trim()) throw invalid();
+      const color = key.toLowerCase() as Color;
+      if (colors.has(color)) paletteNames[color] = name.trim();
+    }
+  }
   const keys = new Set<string>();
   const cells = project.cells.map(cell => {
     if (!cell || ![cell.x, cell.y].every(value => Number.isInteger(value) && Math.abs(value) <= MAX_COORDINATE)
@@ -382,8 +505,7 @@ export function readProject(text: string): Project {
     if (height(runs) > MAX_LAYER) throw new Error('A voxel column exceeds the supported height.');
     return { x: cell.x, y: cell.y, runs };
   });
-  return { ...project, cells, profile, ...(features && { features }),
-    palette: [...new Set(project.palette.map(color => color.toLowerCase() as Color))] };
+  return { ...project, cells, profile, palette, ...(paletteNames && { paletteNames }), ...(features && { features }) };
 }
 
 export function exampleProject(): Project {

@@ -65,6 +65,8 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .tool-tile { position: relative; display: flex; }
 .color-pair { position: relative; flex: none; }
 .color-chip { position: absolute; display: flex; cursor: default; }
+.color-chip-edit { cursor: pointer; }
+.color-chip-pencil { position: absolute; right: 3px; bottom: 3px; }
 label.color-chip { cursor: pointer; overflow: hidden; }
 .color-chip input, .swatch-row input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
 .color-chip.slot-1 { left: 0; top: 0; z-index: 1; }
@@ -73,11 +75,11 @@ label.color-chip { cursor: pointer; overflow: hidden; }
 .swatch { flex: none; }
 .swatch-add { display: flex; align-items: center; }
 .swatch-add-box { display: flex; align-items: center; justify-content: center; flex: none; }
+.swatch-row-editable { display: flex; align-items: stretch; min-width: 0; }
 .swatch-row { position: relative; display: flex; align-items: center; width: 100%; text-align: left; }
-.swatch-row-name { flex: 1; min-width: 0; }
+.swatch-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .slot-badges { display: flex; gap: 4px; }
 .slot-badge { display: flex; align-items: center; justify-content: center; }
-.add-color .popover { left: 0; right: auto; }
 
 /* Workspace */
 .workspace { grid-area: work; position: relative; min-height: 0; }
@@ -196,10 +198,20 @@ label.color-chip { cursor: pointer; overflow: hidden; }
 .theme-text { display: grid; gap: 1px; }
 .theme-text strong { font-size: 13px; }
 .theme-text span { font-size: 12px; color: var(--muted); }
-.palette-add-form { display: flex; align-items: center; gap: 8px; padding: 8px; width: max-content; }
-.palette-add-form input[type="color"] { width: 32px; height: 28px; padding: 0; border: 0; background: none; cursor: pointer; }
-.palette-add-hex { font-family: var(--font-mono); font-size: 12px; }
-.palette-add-submit { padding: 5px 10px; border-radius: calc(var(--pop-radius) - 4px); background: var(--pop-hover); }
+.palette-color-dialog.popover { position: fixed; inset: 0; width: min(320px, calc(100vw - 32px)); padding: 16px; }
+.palette-color-dialog::backdrop { background: rgb(0 0 0 / 40%); }
+.palette-color-form { display: grid; gap: 12px; }
+.palette-color-form h2 { font-size: 15px; font-weight: 600; }
+.palette-color-form label { display: grid; grid-template-columns: 48px minmax(0, 1fr); align-items: center; gap: 8px; }
+.palette-color-form input { width: 100%; min-width: 0; height: 32px; border: 1px solid var(--pop-line); background: transparent; }
+.palette-color-form input[type="text"] { padding: 0 8px; }
+.palette-color-form input[type="color"] { padding: 2px; cursor: pointer; }
+.palette-color-error { margin: 0; }
+.palette-color-delete-note { margin: 0; color: var(--muted); font-size: 12px; }
+.palette-color-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.palette-color-actions button { padding: 6px 12px; border: 1px solid var(--pop-line); border-radius: var(--pop-radius); }
+.palette-color-actions button[type="submit"], .palette-color-actions button:hover:not(:disabled) { background: var(--pop-hover); }
+.palette-color-actions .palette-color-delete { margin-right: auto; color: var(--error-ink, var(--magenta, var(--ink))); }
 .notice {
   position: fixed; bottom: 14px; right: 15px; z-index: 30; max-width: min(460px, 80vw);
   display: flex; gap: 12px; align-items: center; padding: 8px 8px 8px 14px; font-size: 13px;

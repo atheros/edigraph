@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { height, MAX_LAYER, type Point, type Tool, type VoxelModel, type VoxelSpan } from './core/model.ts';
+import { height, MAX_LAYER, recolorColumn, type Color, type Point, type Tool, type VoxelModel, type VoxelSpan } from './core/model.ts';
 import {
   isSelectionTool, offsetSelection, selectVoxels, type SelectionDepth, type SelectionOverlay, type SelectionShape,
 } from './core/selection.ts';
@@ -85,6 +85,9 @@ export function useVoxelSelection({ model, tool, onMove, onEdit, onPaste, onErro
   function place() {
     if (pasting && !gesture.current) translate(pasteOffset, true);
   }
+  function recolor(from: Color, to: Color) {
+    setSelected(previous => previous.map(span => ({ ...span, runs: recolorColumn(span.runs, from, to) })));
+  }
   function shiftLayer(z: number) {
     if (!count || gesture.current || bottom + offset.z + z < 0 || top + offset.z + z > MAX_LAYER) return;
     const next = { ...offset, z: offset.z + z };
@@ -134,7 +137,7 @@ export function useVoxelSelection({ model, tool, onMove, onEdit, onPaste, onErro
   return {
     depth, setDepth, overlay, count, pasting, canPaste: clipboard.length > 0,
     canRaise: count > 0 && top + offset.z < MAX_LAYER, canLower: count > 0 && bottom + offset.z > 0,
-    onStroke, clear, cancel, copy, paste, place, shiftLayer,
+    onStroke, clear, cancel, copy, paste, place, recolor, shiftLayer,
     leaveMove: () => { if (pasting) cancel(); },
   };
 }

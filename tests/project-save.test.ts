@@ -13,6 +13,7 @@ test('save writes UTF-8 project data with the edited voxels, palette, and applie
     cells: model.cells(),
     profile: { ...DEFAULT_PROFILE, name: 'Thin relief', pitch: 1.25, layer: 0.2, baseEnabled: false, colorMode: 'rgb' },
     palette: [green, red],
+    paletteNames: { [green]: 'Zieleń', [red]: 'Czerwień' },
   };
 
   const text = new TextDecoder('utf-8', { fatal: true }).decode(writeProject(project));
@@ -21,6 +22,7 @@ test('save writes UTF-8 project data with the edited voxels, palette, and applie
     ...project,
     cells: [{ x: -25, y: 2, runs: [{ color: green, count: 1 }, { color: red, count: 1 }] }],
   });
+  assert.deepEqual(readProject(text).paletteNames, project.paletteNames);
 });
 
 test('save and load round-trip the example project with canonical zero coordinates', () => {

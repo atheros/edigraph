@@ -3,8 +3,8 @@ import { isTauri } from '@tauri-apps/api/core';
 import { applyAppearance, loadAppearance, resolveMode, saveAppearance, systemDark, type Appearance } from './appearance.ts';
 import { Notice } from './components/Notice.tsx';
 import {
-  DEFAULT_PALETTE, DEFAULT_PROFILE, exampleProject, height, readProject, writeProject, VoxelModel, cellKey,
-  type Color, type Profile, type Project, type Tool, type VoxelSpan,
+  DEFAULT_PALETTE, DEFAULT_PROFILE, exampleProject, height, paletteEntries, readProject, writeProject, VoxelModel, cellKey,
+  type Color, type PaletteChange, type PaletteEntry, type Profile, type Project, type Tool, type VoxelSpan,
 } from './core/model.ts';
 import { isSelectionTool } from './core/selection.ts';
 import { isFeatureTool } from './core/features.ts';
@@ -64,8 +64,9 @@ function useAppearance() {
 
 export function App() {
   const [initial] = useState(exampleProject);
-  const [initialModel] = useState(() => new VoxelModel(initial.cells, undefined, initial.features));
+  const [initialModel] = useState(() => new VoxelModel(initial.cells, undefined, initial.features, paletteEntries(initial.palette, initial.paletteNames)));
   const model = useRef(initialModel);
+  const swatches = model.current.palette;
   const generation = useRef(0);
   const [appearance, setAppearance, appearanceKey] = useAppearance();
   const [revision, setRevision] = useState(0);
@@ -74,7 +75,6 @@ export function App() {
   const [bounds, setBounds] = useState(() => model.current.bounds());
   const [profile, setProfile] = useState(initial.profile);
   const [name, setName] = useState(initial.name);
-  const [palette, setPalette] = useState(initial.palette);
   const [slots, setSlots] = useState<[Color, Color]>([initial.palette[0], initial.palette[1]]);
   const [tool, setTool] = useState<Tool>('deposit');
   const [mode, setMode] = useState<CameraMode>('isometric');
@@ -106,7 +106,7 @@ export function App() {
   const backingKey = JSON.stringify([generation.current, voxelRevision, profile.pitch, profile.baseOffset,
     profile.baseOuter, profile.baseInner, profile.reliefOuter, profile.reliefInner]);
   // Saved state: the document is clean while it matches what was last saved or loaded.
-  const documentKey = `${buildKey}:${name}:${profile.name}:${profile.colorMode}:${palette.join()}`;
+  const documentKey = JSON.stringify([buildKey, name, profile.name, profile.colorMode, swatches]);
   const [savedKey, setSavedKey] = useState(documentKey);
   const markClean = useRef(false);
   useEffect(() => {
@@ -152,10 +152,7 @@ export function App() {
       if (profile.colorMode !== 'indexed') return;
       const colors = new Set<Color>();
       for (const { runs } of spans) for (const run of runs) colors.add(run.color);
-      setPalette(previous => {
-        const missing = [...colors].filter(color => !previous.includes(color));
-        return missing.length ? [...previous, ...missing] : previous;
-      });
+      model.current.includePaletteColors(colors);
     },
     onError: setStatus,
   });
@@ -226,10 +223,9 @@ export function App() {
     cancelAnimationFrame(editFrame.current);
     editFrame.current = 0;
     editQueue.current.clear();
-    model.current = new VoxelModel(project.cells, undefined, project.features);
+    model.current = new VoxelModel(project.cells, undefined, project.features, paletteEntries(project.palette, project.paletteNames));
     setName(project.name);
     setProfile(project.profile);
-    setPalette(project.palette);
     setSlots([project.palette[0] ?? DEFAULT_PALETTE[0], project.palette[1] ?? DEFAULT_PALETTE[1]]);
     setActiveLayer(null);
     setBounds(model.current.bounds());
@@ -308,13 +304,33 @@ export function App() {
   const adjustProfile: ProfileChange = (field, value) => {
     if (field === 'colorMode' && value === 'indexed') {
       const colors = model.current.cells().flatMap(cell => cell.runs.map(run => run.color));
-      setPalette(previous => [...new Set([...previous, ...slots, ...colors])]);
+      model.current.includePaletteColors([...slots, ...colors]);
     }
     setProfile(previous => previous[field] === value ? previous : { ...previous, [field]: value });
   };
-  function addColor(color: Color) {
-    setPalette(previous => previous.includes(color) ? previous : [...previous, color]);
-    setSlot(0, color);
+  function addColor(entry: PaletteEntry) {
+    model.current.addPaletteColor(entry);
+    setSlot(0, entry.color);
+  }
+  function syncPaletteChange(change: PaletteChange, side: 'before' | 'after') {
+    refreshHistory(value => value + 1);
+    const from = change[side === 'after' ? 'before' : 'after']?.color;
+    const to = change[side]?.color;
+    if (!from || from === to) return;
+    const fallback = to ?? model.current.palette[0]?.color ?? DEFAULT_PALETTE.find(color => color !== from)!;
+    const replace = (value: Color) => value === from ? fallback : value;
+    setSlots(([left, right]) => [replace(left), replace(right)]);
+    if (to && change.recolorsBase) setProfile(previous => ({ ...previous, baseColor: to }));
+  }
+  function editColor(from: Color, entry?: PaletteEntry) {
+    const edited = model.current.editPaletteColor(from, entry, profile.baseColor);
+    if (!edited) return;
+    syncPaletteChange(edited.change, 'after');
+    if (edited.chunks.size) {
+      if (entry) selection.recolor(from, entry.color);
+      else selection.clear();
+      patchMeshes(edited.chunks);
+    }
   }
   function swapColors() { setSlots(previous => [previous[1], previous[0]]); }
   function undo() {
@@ -329,16 +345,22 @@ export function App() {
   function replayHistory(action: 'undo' | 'redo') {
     const current = model.current;
     const before = current.revision;
-    const chunks = current[action]();
+    let paletteChanged = false;
+    const chunks = current[action]((change, side) => {
+      paletteChanged = true;
+      syncPaletteChange(change, side);
+    });
     if (chunks.size) patchMeshes(chunks);
-    else if (current.revision !== before) setRevision(value => value + 1);
+    else if (!paletteChanged && current.revision !== before) setRevision(value => value + 1);
   }
   function newProject() {
     replaceProject({ version: 1, name: 'Untitled', cells: [], profile: { ...DEFAULT_PROFILE }, palette: [...DEFAULT_PALETTE] });
   }
   async function saveProject() {
     const features = model.current.features();
-    const project: Project = { version: 1, name, profile, palette, cells: model.current.cells(), ...(features.length && { features }) };
+    const project: Project = { version: 1, name, profile, cells: model.current.cells(),
+      palette: swatches.map(entry => entry.color), paletteNames: Object.fromEntries(swatches.map(entry => [entry.color, entry.name])),
+      ...(features.length && { features }) };
     const key = documentKey;
     try {
       if (await saveBytes(writeProject(project), `${safeName(name)}.edigraph`, 'application/json')) {
@@ -385,12 +407,13 @@ export function App() {
     const suffix = format === '3mf-parts' ? '-parts.3mf' : `.${format}`;
     pendingExport.current = { id, filename: `${safeName(name)}${suffix}`, mime: format === 'stl' ? 'model/stl' : 'model/3mf' };
     const request: PrintRequest = { kind: 'export', key: buildKey, cells: model.current.cells(), profile,
-      features: model.current.features(), format, title: name, ticket: id };
+      features: model.current.features(), format, title: name, ticket: id, palette: swatches };
     printWorker.current.postMessage(request);
   }
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
+      if (event.defaultPrevented) return;
       if (event.target instanceof HTMLElement && (event.target.matches('input,select,textarea') || event.target.isContentEditable)) return;
       const key = event.key.toLowerCase();
       if (event.ctrlKey || event.metaKey) {
@@ -485,7 +508,8 @@ export function App() {
       appearance={appearance} onAppearance={setAppearance} viewControls={viewControls} />
     <input ref={fileInput} type="file" accept=".edigraph,.json" hidden onChange={readFile} />
     <ToolDock tool={tool} orbitTool={orbitTool} onTool={chooseTool} options={dockOptions} palette={{
-      colorMode: profile.colorMode, palette, slots, onSlot: setSlot, onSwap: swapColors, onAddColor: addColor,
+      colorMode: profile.colorMode, palette: swatches, slots, onSlot: setSlot, onSwap: swapColors,
+      onAddColor: addColor, onEditColor: editColor, onDeleteColor: editColor,
     }} />
     <Workspace scene={scene} name={name} full={full} sliced={sliced} mode={mode} activeLayer={activeLayer}
       grid={grid} onGrid={() => setGrid(value => !value)} orbitTool={orbitTool}

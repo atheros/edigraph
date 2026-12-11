@@ -28,14 +28,16 @@ test('PrusaSlicer 3MF writes one build item with contiguous, independently index
   assert.ok(parts.every(part => volume(part) > 0));
   close(parts.reduce((sum, part) => sum + volume(part), 0), volume(mesh));
 
-  const files = unzipSync(write3mfParts(mesh, name));
+  const files = unzipSync(write3mfParts(mesh, name, [{ color: '#292631', name: 'Matte & "Dark"' }]));
   const xml = strFromU8(files['3D/3dmodel.model']);
   const config = strFromU8(files['Metadata/Slic3r_PE_model.config']);
   const ranges = [...config.matchAll(/<volume firstid="(\d+)" lastid="(\d+)">/g)];
   const triangles = [...xml.matchAll(/<triangle v1="(\d+)" v2="(\d+)" v3="(\d+)"\/>/g)];
   assert.equal(ranges.length, parts.length);
   assert.match(xml, /<build><item objectid="1"\/><\/build>/);
-  assert.match(config, /value="#292631"/);
+  const names = [...config.matchAll(/key="name" value="([^"]*)"/g)].slice(1).map(match => match[1]);
+  assert.equal(names[parts.findIndex(part => part.color === 0x292631)], 'Matte &amp; &quot;Dark&quot;');
+  assert.equal(names[parts.findIndex(part => part.color === 0xeb404b)], '#EB404B');
   let triangleOffset = 0;
   let vertexOffset = 0;
   for (const [i, part] of parts.entries()) {

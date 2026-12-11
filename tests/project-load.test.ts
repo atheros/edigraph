@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DEFAULT_PROFILE, MAX_LAYER, VoxelModel, readProject } from '../src/core/model.ts';
+import { DEFAULT_PROFILE, MAX_LAYER, VoxelModel, paletteEntries, readProject } from '../src/core/model.ts';
 import { column, green, red } from './fixtures.ts';
 
 const savedProject = { version: 1, name: 'Relief', profile: {}, palette: [green, red], cells: [column(-25, 1, green)] };
@@ -15,7 +15,18 @@ test('load restores signed columns and normalizes colors and adjacent runs', () 
   assert.equal(project.name, 'Relief');
   assert.equal(project.profile.pitch, 1.5);
   assert.deepEqual(project.palette, [green, red]);
+  assert.deepEqual(paletteEntries(project.palette, project.paletteNames).map(entry => entry.name), ['Pine Green', 'Red']);
   assert.deepEqual(new VoxelModel(project.cells).get(-25, 1), [{ color: red, count: 3 }, { color: green, count: 1 }]);
+});
+
+test('load normalizes names for palette colors and generates labels for unnamed colors', () => {
+  const project = readProject(JSON.stringify({
+    ...savedProject, palette: [green, '#8600ff'], paletteNames: { '#197345': ' Emerald ', '#eb404b': 'Red' },
+  }));
+  assert.deepEqual(project.paletteNames, { [green]: 'Emerald' });
+  assert.deepEqual(paletteEntries(project.palette, project.paletteNames), [
+    { color: green, name: 'Emerald' }, { color: '#8600ff', name: 'Color 2' },
+  ]);
 });
 
 test('load fills absent print profile fields with defaults', () => {

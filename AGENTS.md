@@ -8,5 +8,6 @@
 - Use the approved Tabler Outline icons and tool mappings in the [project plan](docs/project-plan.md).
 - Write code examples in TypeScript unless the user asks for another language.
 - Give each UI panel its own component in `src/panels/`, and put reusable controls in `src/components/`. Style shared structure in `src/styles/base.css` and each theme in its own file in `src/styles/`. Branch the markup for a theme (with `useTheme()`) only when CSS alone would cost much more.
+- Validate every UI change in each available theme. Capture and review a screenshot of the changed UI in each theme, and verify that the affected feature works as intended in that theme.
 - Do not put ternary expressions inside TSX expressions. Build conditional markup in variables with `if` statements before the `return`, or move it into a separate component.
 - Use the installed Git with existing noninteractive SSH for GitHub operations, and stop the operation if SSH access is unavailable.

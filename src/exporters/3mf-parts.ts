@@ -1,9 +1,11 @@
 import type { PrintMesh } from '../core/print.ts';
+import type { PaletteEntry } from '../core/model.ts';
 import { escapeXml, hexColor, modelStart, package3mf, writeMesh } from './3mf-package.ts';
 
-export function write3mfParts(mesh: PrintMesh, title: string): Uint8Array<ArrayBuffer> {
+export function write3mfParts(mesh: PrintMesh, title: string, palette: readonly PaletteEntry[] = []): Uint8Array<ArrayBuffer> {
   if (!mesh.parts?.length) throw new Error('The print was built without material parts.');
   const escapedTitle = escapeXml(title);
+  const names = new Map(palette.map(({ color, name }) => [Number.parseInt(color.slice(1), 16), escapeXml(name)]));
   const positions = new Float64Array(mesh.parts.reduce((n, part) => n + part.positions.length, 0));
   const indices = new Uint32Array(mesh.parts.reduce((n, part) => n + part.indices.length, 0));
   const config = ['<?xml version="1.0" encoding="UTF-8"?><config><object id="1" instances_count="1">',
@@ -19,7 +21,7 @@ export function write3mfParts(mesh: PrintMesh, title: string): Uint8Array<ArrayB
     positionOffset += part.positions.length;
     indexOffset += part.indices.length;
     config.push(`<volume firstid="${first}" lastid="${indexOffset / 3 - 1}">`,
-      `<metadata type="volume" key="name" value="${hexColor(part.color)}"/>`,
+      `<metadata type="volume" key="name" value="${names.get(part.color) || hexColor(part.color)}"/>`,
       '<metadata type="volume" key="volume_type" value="ModelPart"/></volume>');
   }
   config.push('</object></config>');

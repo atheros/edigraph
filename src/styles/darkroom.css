@@ -106,7 +106,7 @@
   & .swatch.slot-1.slot-2 { box-shadow: 0 0 0 2px var(--panel), 0 0 0 3px var(--accent), 0 0 0 5px var(--slot-2-ring); }
   & .swatch-add-box { width: 24px; height: 24px; border: 1px dashed var(--faint); border-radius: 6px; color: var(--muted); }
   & .swatch-add:hover .swatch-add-box { border-color: var(--muted); color: var(--ink); }
-  & .add-color .popover { position: fixed; left: 72px; top: auto; margin-top: -30px; }
+  & .color-chip-pencil { width: 11px; height: 11px; right: 2px; bottom: 2px; }
 
   /* Viewport: edge to edge with floating controls */
   & .workspace { background: var(--bg); }

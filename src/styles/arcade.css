@@ -130,10 +130,9 @@
   & .swatch.slot-1 { box-shadow: 0 0 0 2px var(--cyan); }
   & .swatch.slot-2 { box-shadow: 0 0 0 2px var(--magenta); }
   & .swatch.slot-1.slot-2 { box-shadow: 0 0 0 2px var(--cyan), 0 0 0 4px var(--magenta); }
-  & .add-color { display: block; }
   & .swatch-add { width: 100%; height: 26px; justify-content: center; color: var(--muted); box-shadow: inset 0 0 0 2px var(--border); }
   & .swatch-add:hover { color: var(--ink); }
-  & .add-color .popover { left: auto; right: 0; }
+  & .color-chip-pencil { right: 5px; bottom: 4px; }
 
   /* Viewport window */
   & .workspace-toolbar { gap: 14px; padding: 10px 12px; border-bottom: 3px solid var(--title); }
@@ -201,7 +200,7 @@
   & .theme-option { border: 0; box-shadow: inset 0 0 0 2px var(--border); }
   & .theme-option[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--yellow); }
   & .theme-text strong { font: 12px var(--font-pixel); text-transform: uppercase; }
-  & .palette-add-submit { background: var(--btn); box-shadow: inset -2px -2px 0 var(--btn-dark), inset 2px 2px 0 var(--btn-light); font: 11px var(--font-pixel); }
+  & .palette-color-actions button { background: var(--btn); box-shadow: inset -2px -2px 0 var(--btn-dark), inset 2px 2px 0 var(--btn-light); font: 11px var(--font-pixel); }
   & .notice { background: var(--yellow); color: #120e24; box-shadow: var(--outline), 6px 6px 0 var(--drop); }
 }
 
