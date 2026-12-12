@@ -2,9 +2,8 @@ import type { ReactNode } from 'react';
 import { IconArrowBackUp, IconArrowForwardUp, IconCube, IconDeviceFloppy, IconFilePlus, IconFolderOpen } from '@tabler/icons-react';
 import { IconButton } from '../components/IconButton.tsx';
 import type { Appearance } from '../appearance.ts';
-import type { ExportFeatures, ExportOptions } from '../exporters/export.ts';
 import { useTheme } from '../ThemeContext.ts';
-import { ExportMenu } from './ExportMenu.tsx';
+import { ExportMenu, type ExportMenuProps } from './ExportMenu.tsx';
 import { SettingsMenu } from './SettingsMenu.tsx';
 
 function SaveState({ saved }: { saved: boolean }) {
@@ -16,7 +15,7 @@ export function TopBar(props: {
   name: string; onRename: (name: string) => void; saved: boolean;
   onNew: () => void; onOpen: () => void; onSave: () => void;
   canUndo: boolean; canRedo: boolean; onUndo: () => void; onRedo: () => void;
-  exportFeatures: ExportFeatures; exporting: boolean; onExport: (options: ExportOptions) => void;
+  exportMenu: ExportMenuProps;
   appearance: Appearance; onAppearance: (appearance: Appearance) => void;
   viewControls: ReactNode;
 }) {
@@ -50,7 +49,7 @@ export function TopBar(props: {
         <SettingsMenu appearance={props.appearance} onChange={props.onAppearance} />
       </div>
       {trailingControls}
-      <ExportMenu features={props.exportFeatures} exporting={props.exporting} onExport={props.onExport} />
+      <ExportMenu {...props.exportMenu} />
     </div>
   </header>;
 }

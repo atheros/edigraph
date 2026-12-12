@@ -6,7 +6,10 @@ import * as z from 'zod/v4';
 import packageInfo from '../package.json' with { type: 'json' };
 import { paletteEntries, readProject } from './core/model.ts';
 import { buildPrintMesh } from './core/print.ts';
-import { encodeExport, listExportFeatures, prepareExport, THREE_MF_PROFILES, type ExportOptions } from './exporters/export.ts';
+import {
+  DEFAULT_THREE_MF_PROFILE, encodeExport, listExportFeatures, prepareExport, THREE_MF_PROFILES, type ExportOptions,
+} from './exporters/export.ts';
+import { COLOR_MAP_FORMATS, encodeImageMap, HEIGHT_MAP_FORMATS, IMAGE_FORMATS } from './exporters/image.ts';
 import { STL_UNITS } from './exporters/stl.ts';
 
 const projectPath = z.string().min(1).describe('Path to a saved Edigraph project.');
@@ -48,7 +51,7 @@ function createServer() {
       projectPath,
       outputPath: z.string().min(1).describe('Path to a new .3mf or .stl file.'),
       format: z.enum(['3mf', 'stl']),
-      profile: z.enum(THREE_MF_PROFILES).optional().describe('3MF only. Defaults to basic.'),
+      profile: z.enum(THREE_MF_PROFILES).optional().describe(`3MF only. Defaults to ${DEFAULT_THREE_MF_PROFILE}.`),
       units: z.enum(STL_UNITS).optional().describe('Binary STL only. Defaults to mm.'),
       features: selection.optional(),
     }),
@@ -67,6 +70,28 @@ function createServer() {
     return {
       content: [{ type: 'text', text: `Exported ${path}` }],
       structuredContent: { outputPath: path, bytesWritten: bytes.byteLength, triangleCount: mesh.triangleCount },
+    };
+  });
+
+  server.registerTool('export_image', {
+    title: 'Export image map',
+    description: 'Export a top-down color or height map from a saved Edigraph project. Each pixel represents one voxel column. Formats that cannot store the exact values return an error.',
+    inputSchema: z.strictObject({
+      projectPath,
+      outputPath: z.string().min(1).describe('Path to a new .png or .pgm file.'),
+      format: z.enum([...COLOR_MAP_FORMATS, ...HEIGHT_MAP_FORMATS]),
+    }),
+    annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  }, async ({ projectPath, outputPath, format }) => {
+    const { extension } = IMAGE_FORMATS[format];
+    if (extname(outputPath).toLowerCase() !== `.${extension}`) throw new Error(`Use a .${extension} output path.`);
+    const project = readProject(await readFile(projectPath, 'utf8'));
+    const bytes = encodeImageMap(project.cells, format, project.palette);
+    const path = resolve(outputPath);
+    await saveNewFile(path, bytes);
+    return {
+      content: [{ type: 'text', text: `Exported ${path}` }],
+      structuredContent: { outputPath: path, bytesWritten: bytes.byteLength },
     };
   });
   return server;

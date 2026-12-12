@@ -3,11 +3,12 @@ import type { PaletteEntry, Profile } from '../core/model.ts';
 import type { PrintMesh } from '../core/print.ts';
 import { write3mf } from './3mf.ts';
 import { write3mfParts } from './3mf-parts.ts';
-import { write3mfOrca } from './3mf-orca.ts';
+import { write3mfMultiExtruder } from './3mf-multi-extruder.ts';
 import { writeStl, type StlUnit } from './stl.ts';
 
 export const THREE_MF_PROFILES = ['basic', 'multi-part', 'multi-extruder'] as const;
 export type ThreeMfProfile = typeof THREE_MF_PROFILES[number];
+export const DEFAULT_THREE_MF_PROFILE = 'multi-extruder';
 
 export type ExportSelection = { base?: boolean; voxels?: boolean; magnetIds?: string[]; loopIds?: string[] };
 export type ExportOptions = (
@@ -53,7 +54,7 @@ export function prepareExport(hasVoxels: boolean, profile: Profile, features: re
   const magnetIds = selectIds(available.magnets, options.features?.magnetIds, 'magnet hole');
   const loopIds = selectIds(available.loops, options.features?.loopIds, 'keychain loop');
   const selected = base ? features.filter(feature => (feature.kind === 'magnet' ? magnetIds : loopIds).has(feature.id)) : [];
-  const includeParts = options.format === '3mf' && (options.profile === 'multi-part' || options.profile === 'multi-extruder');
+  const includeParts = options.format === '3mf' && (options.profile ?? DEFAULT_THREE_MF_PROFILE) !== 'basic';
   return {
     profile: profile.baseEnabled === base ? profile : { ...profile, baseEnabled: base },
     features: selected, voxels, includeParts,
@@ -63,9 +64,9 @@ export function prepareExport(hasVoxels: boolean, profile: Profile, features: re
 
 export function encodeExport(mesh: PrintMesh, title: string, palette: readonly PaletteEntry[], options: ExportOptions) {
   if (options.format === 'stl') return writeStl(mesh, options.units);
-  switch (options.profile) {
+  switch (options.profile ?? DEFAULT_THREE_MF_PROFILE) {
+    case 'basic': return write3mf(mesh, title);
     case 'multi-part': return write3mfParts(mesh, title, palette);
-    case 'multi-extruder': return write3mfOrca(mesh, title, palette);
-    default: return write3mf(mesh, title);
+    case 'multi-extruder': return write3mfMultiExtruder(mesh, title, palette);
   }
 }

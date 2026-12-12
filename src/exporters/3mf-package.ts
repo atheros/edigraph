@@ -8,12 +8,12 @@ export function escapeXml(value: string) {
 
 export const hexColor = (color: number) => `#${color.toString(16).padStart(6, '0').toUpperCase()}`;
 
-export function modelStart(title: string, mode: 'color' | 'prusa' | 'orca') {
+export function modelStart(title: string, profile: 'basic' | 'multi-part' | 'multi-extruder') {
   let extension = '';
   let metadata = '';
-  if (mode === 'color') {
+  if (profile === 'basic') {
     extension = ' xmlns:m="http://schemas.microsoft.com/3dmanufacturing/material/2015/02" requiredextensions="m"';
-  } else if (mode === 'prusa') {
+  } else if (profile === 'multi-part') {
     extension = ' xmlns:slic3rpe="http://schemas.slic3r.org/3mf/2017/06"';
     metadata = '<metadata name="slic3rpe:Version3mf">1</metadata>';
   }

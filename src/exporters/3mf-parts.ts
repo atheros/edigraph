@@ -25,7 +25,7 @@ export function write3mfParts(mesh: PrintMesh, title: string, palette: readonly 
       '<metadata type="volume" key="volume_type" value="ModelPart"/></volume>');
   }
   config.push('</object></config>');
-  const xml = modelStart(title, 'prusa');
+  const xml = modelStart(title, 'multi-part');
   xml.push(`<object id="1" type="model" name="${escapedTitle}">`);
   writeMesh(xml, positions, indices, mesh.min);
   xml.push('</object>');

@@ -3,15 +3,17 @@ import test from 'node:test';
 import { strFromU8, unzipSync } from 'fflate';
 import { exampleProject } from '../src/core/model.ts';
 import { buildPrintMesh } from '../src/core/print.ts';
-import { write3mfOrca } from '../src/exporters/3mf-orca.ts';
+import { encodeExport, prepareExport } from '../src/exporters/export.ts';
 
-test('OrcaSlicer 3MF keeps the color parts aligned and assigns each to its matching filament', async () => {
+test('multi-extruder 3MF is the default and keeps parts aligned with their matching filament assignments', async () => {
   const { cells, profile } = exampleProject();
-  const mesh = await buildPrintMesh(cells, profile, undefined, true);
+  const options = { format: '3mf' } as const;
+  const selection = prepareExport(Boolean(cells.length), profile, [], options);
+  const mesh = await buildPrintMesh(cells, selection.profile, undefined, selection.includeParts, selection.features, selection.voxels);
   const parts = mesh.parts;
   assert.ok(parts && parts.length > 1);
 
-  const files = unzipSync(write3mfOrca(mesh, 'Tree & ornaments', [{ color: '#292631', name: 'Matte & "Dark"' }]));
+  const files = unzipSync(encodeExport(mesh, 'Tree & ornaments', [{ color: '#292631', name: 'Matte & "Dark"' }], options));
   const model = strFromU8(files['3D/3dmodel.model']);
   const config = strFromU8(files['Metadata/model_settings.config']);
   const settings = JSON.parse(strFromU8(files['Metadata/project_settings.config']));

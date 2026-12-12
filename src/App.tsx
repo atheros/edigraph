@@ -10,6 +10,7 @@ import { isSelectionTool } from './core/selection.ts';
 import { isFeatureTool } from './core/features.ts';
 import type { DisplayMesh } from './core/edit-mesh.ts';
 import { listExportFeatures, type ExportOptions } from './exporters/export.ts';
+import { IMAGE_FORMATS, inspectImageMap, type ImageFormat } from './exporters/image.ts';
 import type { BackingOutline, PrintMesh } from './core/print.ts';
 import { openNativeProject, saveBytes } from './files.ts';
 import { PrintPanel } from './panels/PrintPanel.tsx';
@@ -172,6 +173,8 @@ export function App() {
     };
     edit.onerror = () => setStatus('The editing preview worker stopped.');
     printer.onerror = () => {
+      if (pendingExport.current) setStatus('The export worker stopped.');
+      pendingExport.current = null;
       setExporting(false);
       setPrint({ key: settings.current.buildKey, error: 'The print preview worker stopped.' });
     };
@@ -400,15 +403,23 @@ export function App() {
     setReference(undefined);
     setMovingReference(false);
   }
-  function exportFile(options: ExportOptions) {
-    if (!bounds || !printWorker.current || exporting) return;
+  function exportFile(options: ExportOptions | ImageFormat) {
+    if (!bounds || !printWorker.current || pendingExport.current || exporting) return;
     setExporting(true);
     const id = ++ticket.current;
+    const cells = model.current.cells();
+    if (typeof options === 'string') {
+      const { map, extension, mime } = IMAGE_FORMATS[options];
+      pendingExport.current = { id, filename: `${safeName(name)}-${map}.${extension}`, mime };
+      const request: PrintRequest = { kind: 'image-export', format: options, cells, ticket: id, palette: swatches };
+      printWorker.current.postMessage(request);
+      return;
+    }
     const { format } = options;
     let suffix = `.${format}`;
     if (format === '3mf' && options.profile && options.profile !== 'basic') suffix = `-${options.profile}.3mf`;
     pendingExport.current = { id, filename: `${safeName(name)}${suffix}`, mime: format === 'stl' ? 'model/stl' : 'model/3mf' };
-    const request: PrintRequest = { kind: 'export', key: buildKey, cells: model.current.cells(), profile,
+    const request: PrintRequest = { kind: 'export', key: buildKey, cells, profile,
       features: model.current.features(), options, title: name, ticket: id, palette: swatches };
     printWorker.current.postMessage(request);
   }
@@ -506,7 +517,10 @@ export function App() {
     <TopBar name={name} onRename={setName} saved={savedKey === documentKey}
       onNew={newProject} onOpen={() => void loadProject()} onSave={() => void saveProject()}
       canUndo={model.current.canUndo || selection.pasting} canRedo={model.current.canRedo} onUndo={undo} onRedo={redo}
-      exportFeatures={listExportFeatures(Boolean(bounds), profile, model.current.features())} exporting={exporting} onExport={exportFile}
+      exportMenu={{
+        features: listExportFeatures(Boolean(bounds), profile, model.current.features()), exporting, onExport: exportFile,
+        inspectImage: () => ({ info: inspectImageMap(model.current.cells()), indexed: profile.colorMode === 'indexed' }),
+      }}
       appearance={appearance} onAppearance={setAppearance} viewControls={viewControls} />
     <input ref={fileInput} type="file" accept=".edigraph,.json" hidden onChange={readFile} />
     <ToolDock tool={tool} orbitTool={orbitTool} onTool={chooseTool} options={dockOptions} palette={{

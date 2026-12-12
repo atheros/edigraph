@@ -197,6 +197,7 @@
 
   & .popover { border: 0; box-shadow: var(--notch), var(--pop-shadow); }
   & .export-dialog h2 { font: 15px var(--font-pixel); }
+  & .export-format-warning { background: var(--edge); color: var(--magenta); }
   & .export-dialog-actions button[type="submit"] {
     box-shadow: inset -2px -2px 0 var(--cyan-dark), inset 2px 2px 0 var(--cyan-light);
   }

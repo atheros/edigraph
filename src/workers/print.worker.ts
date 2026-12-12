@@ -3,10 +3,12 @@ import { buildPrintMesh, type PrintMesh } from '../core/print.ts';
 import type { Cell, PaletteEntry, Profile } from '../core/model.ts';
 import type { PrintFeature } from '../core/features.ts';
 import { encodeExport, prepareExport, type ExportOptions } from '../exporters/export.ts';
+import { encodeImageMap, type ImageFormat } from '../exporters/image.ts';
 
 type Snapshot = { key: string; cells: Cell[]; profile: Profile; features: PrintFeature[] };
 export type PrintRequest =
   | ({ kind: 'preview' } & Snapshot)
+  | { kind: 'image-export'; format: ImageFormat; cells: Cell[]; ticket: number; palette: readonly PaletteEntry[] }
   | ({ kind: 'export'; options: ExportOptions; title: string; ticket: number; palette: readonly PaletteEntry[] } & Snapshot);
 export type PrintReply =
   | { kind: 'preview'; key: string; mesh?: PrintMesh; error?: string }
@@ -30,6 +32,9 @@ self.onmessage = async ({ data }: MessageEvent<PrintRequest>) => {
       const copy = { ...mesh, positions: mesh.positions.slice(), indices: mesh.indices.slice(), colors: mesh.colors.slice() };
       self.postMessage({ kind: 'preview', key: data.key, mesh: copy } satisfies PrintReply,
         { transfer: [copy.positions.buffer, copy.indices.buffer, copy.colors.buffer] });
+    } else if (data.kind === 'image-export') {
+      const bytes = encodeImageMap(data.cells, data.format, data.palette.map(entry => entry.color));
+      self.postMessage({ kind: 'export', ticket: data.ticket, bytes } satisfies PrintReply, { transfer: [bytes.buffer] });
     } else {
       const selection = prepareExport(Boolean(data.cells.length), data.profile, data.features, data.options);
       const mesh = await (selection.matchesPreview ? previewMesh(data)
@@ -38,7 +43,7 @@ self.onmessage = async ({ data }: MessageEvent<PrintRequest>) => {
       self.postMessage({ kind: 'export', ticket: data.ticket, bytes } satisfies PrintReply, { transfer: [bytes.buffer] });
     }
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'The print mesh could not be built.';
+    const message = error instanceof Error ? error.message : 'Could not complete the request.';
     const reply: PrintReply = data.kind === 'preview'
       ? { kind: 'preview', key: data.key, error: message }
       : { kind: 'export', ticket: data.ticket, error: message };

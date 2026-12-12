@@ -177,6 +177,11 @@ label.color-chip { cursor: pointer; overflow: hidden; }
   background: var(--pop-bg); border: 1px solid var(--pop-line); border-radius: var(--pop-radius);
 }
 .export-setting-note { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
+.export-format-warning {
+  margin: 0; padding: 8px 10px; font-size: 13px;
+  background: var(--error-bg); color: var(--error-ink);
+  border: 1px solid currentColor; border-radius: var(--pop-radius);
+}
 .export-features {
   height: 216px; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable;
   scrollbar-width: thin; scrollbar-color: var(--muted) transparent;

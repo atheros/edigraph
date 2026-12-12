@@ -1,6 +1,8 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { IconFileExport } from '@tabler/icons-react';
-import { THREE_MF_PROFILES, type ExportFeatures, type ExportOptions, type ModelFormat, type ThreeMfProfile } from '../exporters/export.ts';
+import {
+  DEFAULT_THREE_MF_PROFILE, THREE_MF_PROFILES, type ExportFeatures, type ExportOptions, type ModelFormat, type ThreeMfProfile,
+} from '../exporters/export.ts';
 import { STL_UNITS, type StlUnit } from '../exporters/stl.ts';
 
 const profiles: Record<ThreeMfProfile, { label: string; note: string }> = {
@@ -46,7 +48,7 @@ export function ExportDialog({ format, features, onExport, onClose }: {
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const id = useId();
-  const [profile, setProfile] = useState<ThreeMfProfile>('basic');
+  const [profile, setProfile] = useState<ThreeMfProfile>(DEFAULT_THREE_MF_PROFILE);
   const [units, setUnits] = useState<StlUnit>('mm');
   const [withBase, setWithBase] = useState(true);
   const [withVoxels, setWithVoxels] = useState(true);

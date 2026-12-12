@@ -2,16 +2,16 @@ import type { PaletteEntry } from '../core/model.ts';
 import type { PrintMesh } from '../core/print.ts';
 import { escapeXml, hexColor, modelStart, package3mf, writeMesh } from './3mf-package.ts';
 
-export function write3mfOrca(mesh: PrintMesh, title: string, palette: readonly PaletteEntry[] = []): Uint8Array<ArrayBuffer> {
+export function write3mfMultiExtruder(mesh: PrintMesh, title: string, palette: readonly PaletteEntry[] = []): Uint8Array<ArrayBuffer> {
   const parts = mesh.parts;
   if (!parts?.length) throw new Error('The print was built without material parts.');
-  if (parts.length > 64) throw new Error('OrcaSlicer 3MF supports up to 64 filament colors.');
+  if (parts.length > 64) throw new Error('Multi Extruder 3MF supports up to 64 filament colors.');
 
   const assemblyId = parts.length + 1;
   const escapedTitle = escapeXml(title);
   const names = new Map(palette.map(({ color, name }) => [color.toUpperCase(), name]));
   const colors = parts.map(part => hexColor(part.color));
-  const xml = modelStart(title, 'orca');
+  const xml = modelStart(title, 'multi-extruder');
   const config = ['<?xml version="1.0" encoding="UTF-8"?><config>', `<object id="${assemblyId}">`,
     `<metadata key="name" value="${escapedTitle}"/>`, '<metadata key="extruder" value="1"/>'];
   const components: string[] = [];
@@ -37,7 +37,7 @@ export function write3mfOrca(mesh: PrintMesh, title: string, palette: readonly P
     filament_colour: colors,
     filament_settings_id: colors.map(() => 'Generic PLA'),
     filament_type: colors.map(() => 'PLA'),
-    // Orca's purge calculation reads the diameter and support flag for every filament slot.
+    // Purge calculations use the diameter and support flag for every filament slot.
     filament_diameter: colors.map(() => '1.75'),
     filament_is_support: colors.map(() => '0'),
   };
