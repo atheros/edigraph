@@ -1,5 +1,5 @@
 import createManifold, { type CrossSection, type Manifold, type ManifoldToplevel, type Vec2 } from 'manifold-3d';
-import { featureOutlines, type PrintFeature } from './features.ts';
+import { featureOutlines, type KeychainCutThrough, type PrintFeature } from './features.ts';
 import { cellKey, colorAt, height, type Cell, type Color, type Profile } from './model.ts';
 
 type MeshGeometry = {
@@ -156,11 +156,13 @@ export async function buildPrintMesh(cells: readonly Cell[], profile: Profile, w
 
   function addBase(backing: CrossSection) {
     const pockets: { depth: number; section: CrossSection }[] = [];
-    const openings: CrossSection[] = [];
+    const openings: { section: CrossSection; cutThrough: KeychainCutThrough }[] = [];
+    const frames: CrossSection[] = [];
+    const baseOpenings: CrossSection[] = [];
+    const reliefOpenings: CrossSection[] = [];
     const interior = features.some(feature => feature.kind === 'magnet') ? offset(backing, -0.001, 'Miter') : backing;
     let footprint = backing;
     let magnets = 0;
-    let loops = 0;
     for (const feature of features) {
       const { outer, hole } = featureOutlines(feature, origin);
       const outline = own(new CrossSection([outer]));
@@ -172,25 +174,41 @@ export async function buildPrintMesh(cells: readonly Cell[], profile: Profile, w
         release(outside);
         pockets.push({ depth: feature.depth, section: outline });
       } else if (hole) {
-        loops++;
         const opening = own(new CrossSection([hole]));
         const loop = own(outline.subtract(opening));
         const overlap = own(loop.intersect(backing));
-        if (overlap.area() <= 1e-8) throw new Error(`Move keychain loop ${loops} until its frame overlaps the base.`);
-        footprint = own(footprint.add(loop));
-        openings.push(opening);
+        if (overlap.area() <= 1e-8) throw new Error(`Move keychain loop ${openings.length + 1} until its frame overlaps the base.`);
+        const cutThrough = feature.shape === 'slot' ? 'none' : feature.cutThrough ?? 'none';
+        openings.push({ section: opening, cutThrough });
+        frames.push(loop);
+        if (cutThrough !== 'none') baseOpenings.push(opening);
+        if (cutThrough === 'all') reliefOpenings.push(opening);
         release(overlap);
-        release(loop);
         release(outline);
       }
     }
 
-    for (const [index, opening] of openings.entries()) {
-      const obstruction = own(opening.intersect(footprint));
-      if (obstruction.area() > 1e-8) {
-        throw new Error(`Move keychain loop ${index + 1} until its hole clears the base and other loops.`);
+    if (frames.length) {
+      const frameFootprint = own(CrossSection.union(frames));
+      footprint = own(backing.add(frameFootprint));
+      for (const [index, { section, cutThrough }] of openings.entries()) {
+        const obstruction = own(section.intersect(cutThrough === 'none' ? footprint : frameFootprint));
+        if (obstruction.area() > 1e-8) {
+          const blockedBy = cutThrough === 'none' ? 'the base and other loops' : 'other loops';
+          throw new Error(`Move keychain loop ${index + 1} until its hole clears ${blockedBy}.`);
+        }
+        release(obstruction);
       }
-      release(obstruction);
+      if (baseOpenings.length) {
+        const cuts = own(CrossSection.union(baseOpenings));
+        const cutBacking = own(backing.subtract(cuts));
+        release(footprint);
+        footprint = own(cutBacking.add(frameFootprint));
+        release(cutBacking);
+        release(cuts);
+      }
+      release(frameFootprint);
+      for (const frame of frames) release(frame);
     }
     let start = 0;
     const ends = [...new Set(pockets.map(pocket => pocket.depth))].sort((a, b) => a - b);
@@ -206,10 +224,12 @@ export async function buildPrintMesh(cells: readonly Cell[], profile: Profile, w
       if (slab !== footprint) release(slab);
       start = end;
     }
+    return includeVoxels && reliefOpenings.length ? own(CrossSection.union(reliefOpenings)) : undefined;
   }
 
   try {
     let lower: CrossSection | undefined;
+    let reliefOpening: CrossSection | undefined;
     for (let slab = 0; slab + 1 < levels.length; slab++) {
       const z = levels[slab];
       const group = new Map<Color, Vec2[][]>();
@@ -250,7 +270,7 @@ export async function buildPrintMesh(cells: readonly Cell[], profile: Profile, w
         const roundedBase = rounded(border, profile.baseOuter, profile.baseInner);
         const supportedBase = own(roundedBase.add(section));
         baseContours = supportedBase.toPolygons();
-        addBase(supportedBase);
+        reliefOpening = addBase(supportedBase);
         release(supportedBase);
         release(roundedBase);
         release(border);
@@ -259,12 +279,14 @@ export async function buildPrintMesh(cells: readonly Cell[], profile: Profile, w
       const start = baseHeight + z * layer;
       const end = baseHeight + levels[slab + 1] * layer;
       if (section.isEmpty()) throw new Error('The rounding settings remove an entire relief layer.');
-      if (group.size === 1) addBody(section, start, end, group.keys().next().value!);
+      // Keep layer support and rounding based on the original artwork.
+      const printable = reliefOpening ? own(section.subtract(reliefOpening)) : section;
+      if (group.size === 1) addBody(printable, start, end, group.keys().next().value!);
       else {
-        let extras = own(section.subtract(raw));
+        let extras = own(printable.subtract(raw));
         for (const [color, polygons] of group) {
           const footprint = own(new CrossSection(polygons));
-          const clipped = own(section.intersect(footprint));
+          const clipped = own(printable.intersect(footprint));
           addBody(clipped, start, end, color);
           release(clipped);
           if (!extras.isEmpty()) {
@@ -282,6 +304,7 @@ export async function buildPrintMesh(cells: readonly Cell[], profile: Profile, w
         addBody(extras, start, end, group.keys().next().value!);
         release(extras);
       }
+      if (printable !== section) release(printable);
       lower = section;
       release(raw);
     }

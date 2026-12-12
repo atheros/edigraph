@@ -49,7 +49,7 @@ export const DEFAULT_PROFILE: Profile = {
   pitch: 2.5,
   layer: 0.4,
   baseEnabled: true,
-  baseThickness: 2,
+  baseThickness: 4,
   baseOffset: 2.5,
   baseColor: '#292631',
   baseOuter: 0.45,

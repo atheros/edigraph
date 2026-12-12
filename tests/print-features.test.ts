@@ -9,13 +9,13 @@ import { writeStl } from '../src/exporters/stl.ts';
 import { listExportFeatures, prepareExport } from '../src/exporters/export.ts';
 import { column, close, green, red } from './fixtures.ts';
 
-const profile = { ...DEFAULT_PROFILE, baseOffset: 0 };
+const profile = { ...DEFAULT_PROFILE, baseThickness: 2, baseOffset: 0 };
 const cells = Array.from({ length: 60 }, (_, i) => column(i % 12 - 6, Math.floor(i / 12) - 2, green));
 const round = { ...DEFAULT_MAGNET, id: 'round', x: -7.5, y: 1.25 };
 const rectangle: MagnetPocket = { kind: 'magnet', shape: 'rectangle', id: 'rect', x: 7.5, y: 1.25, width: 4, length: 6, depth: 0.9 };
 const loop = { ...DEFAULT_KEYCHAIN, id: 'loop', x: 1.25, y: 7.5 };
 
-function horizontalFacesAt(mesh: PrintMesh, worldX: number, worldY: number) {
+function horizontalFacesAt(mesh: Pick<PrintMesh, 'origin' | 'indices' | 'positions'>, worldX: number, worldY: number) {
   const x = worldX - mesh.origin[0];
   const y = worldY - mesh.origin[1];
   const levels = new Set<number>();
@@ -39,7 +39,8 @@ test('round and rectangular magnets cut independent blind cavities from the unde
     close(faces[0], depth);
     close(faces.at(-1)!, 2.4);
   }
-  close(horizontalFacesAt(mesh, round.x + 4.1, round.y)[0], 0);
+  close(horizontalFacesAt(mesh, round.x + 4.05, round.y)[0], round.depth);
+  close(horizontalFacesAt(mesh, round.x + 4.15, round.y)[0], 0);
   close(horizontalFacesAt(mesh, rectangle.x + 2.1, rectangle.y)[0], 0);
   close(horizontalFacesAt(mesh, rectangle.x, rectangle.y + 3.1)[0], 0);
   assert.ok(mesh.parts?.some(part => part.color === 0x292631));
@@ -74,8 +75,52 @@ test('the default tree loop has an open through-hole and a frame as thick as the
   const edge = { ...loop, x: 1.25, y: 40 };
   const mesh = await buildPrintMesh(project.cells, project.profile, undefined, false, [edge]);
   assert.deepEqual(horizontalFacesAt(mesh, edge.x, edge.y + 1.3), []);
-  assert.deepEqual(horizontalFacesAt(mesh, edge.x, edge.y + 2.8), [0, 2]);
-  assert.deepEqual(horizontalFacesAt(mesh, edge.x, edge.y - 0.5), [0, 2]);
+  assert.deepEqual(horizontalFacesAt(mesh, edge.x, edge.y + 2.8), [0, 4]);
+  assert.deepEqual(horizontalFacesAt(mesh, edge.x, edge.y - 0.5), [0, 4]);
+});
+
+test('round keychain cut-through can open the base and every relief layer', async () => {
+  const hole = { ...loop, x: 0, y: 4 };
+  const stacked = cells.map(cell => cell.x === 0 && cell.y === 2
+    ? { ...cell, runs: [{ count: 1, color: red }, { count: 1, color: green }] }
+    : cell);
+  const y = hole.y + 1.3;
+  await assert.rejects(buildPrintMesh(stacked, profile, undefined, true, [hole]), /hole clears the base/);
+
+  const base = await buildPrintMesh(stacked, profile, undefined, true, [{ ...hole, cutThrough: 'base' }]);
+  assert.deepEqual(horizontalFacesAt(base, 0.3, y), [2, 2.8]);
+  assert.deepEqual(horizontalFacesAt(base, 2.9, y), [0, 2.4]);
+
+  const throughAll: KeychainLoop = { ...hole, cutThrough: 'all' };
+  const all = await buildPrintMesh(stacked, profile, undefined, true, [throughAll]);
+  assert.deepEqual(horizontalFacesAt(all, -0.3, y), []);
+  assert.deepEqual(horizontalFacesAt(all, 0.3, y), []);
+  assert.deepEqual(horizontalFacesAt(all, 2.9, y), [0, 2.4]);
+  for (const part of all.parts!) {
+    assert.deepEqual(horizontalFacesAt({ ...part, origin: all.origin }, 0.3, y), []);
+  }
+  assert.ok(all.parts?.some(part => part.color === 0xeb404b));
+  assert.ok(writeStl(all).length > 84);
+  assert.ok(write3mfParts(all, 'Through hole').length > 0);
+
+  const selected = prepareExport(true, profile, [throughAll], { format: 'stl', features: { voxels: false } });
+  const baseOnly = await buildPrintMesh(stacked, selected.profile, undefined, false, selected.features, selected.voxels);
+  assert.deepEqual(horizontalFacesAt(baseOnly, 0.3, y), []);
+  assert.deepEqual(baseOnly.max[2], profile.baseThickness);
+});
+
+test('round cut-through settings round-trip and slots keep their clearance rules', async () => {
+  const hole = { ...loop, y: 4, cutThrough: 'all' } as const;
+  const project = { ...exampleProject(), features: [hole] };
+  assert.deepEqual(readProject(new TextDecoder().decode(writeProject(project))).features, [hole]);
+  assert.throws(() => readProject(JSON.stringify({ ...project, features: [{ ...hole, cutThrough: 'invalid' }] })),
+    /invalid print feature/);
+
+  const { cutThrough, ...anchor } = hole;
+  const slot = { ...anchor, shape: 'slot', length: 5 } as const;
+  const savedSlot = readProject(JSON.stringify({ ...project, features: [{ ...slot, cutThrough }] })).features!;
+  assert.deepEqual(savedSlot, [slot]);
+  await assert.rejects(buildPrintMesh(cells, profile, undefined, false, savedSlot), /hole clears the base/);
 });
 
 test('a rotated keychain slot keeps its straight sides and fits against a side edge', async () => {

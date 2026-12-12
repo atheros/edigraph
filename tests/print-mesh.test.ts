@@ -9,7 +9,7 @@ test('default print profile adds the expected base border and thickness around n
   assert.deepEqual(mesh.origin, [-20, -22.5]);
   close(mesh.max[0] - mesh.min[0], 7.5);
   close(mesh.max[1] - mesh.min[1], 7.5);
-  close(mesh.max[2] - mesh.min[2], 2.8);
+  close(mesh.max[2] - mesh.min[2], 4.8);
 });
 
 test('outer relief rounding adds geometry', async () => {

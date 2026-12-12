@@ -1,7 +1,7 @@
 import { IconPlus, IconTrash } from '@tabler/icons-react';
 import { IconButton } from '../components/IconButton.tsx';
 import { NumberField } from '../components/NumberField.tsx';
-import type { CenterAxis, FeatureTool, KeychainLoop, MagnetPocket, PrintFeature } from '../core/features.ts';
+import type { CenterAxis, FeatureTool, KeychainCutThrough, KeychainLoop, MagnetPocket, PrintFeature } from '../core/features.ts';
 
 function MagnetFields({ feature, onChange }: { feature: MagnetPocket; onChange: (feature: MagnetPocket) => void }) {
   function changeShape(shape: MagnetPocket['shape']) {
@@ -53,6 +53,7 @@ function KeychainFields({ feature, rotationPreview, onPreview, onChange }: {
   }
   let opening = <NumberField label="Hole diameter" value={diameter} min={0.01} commitOnBlur
     onChange={diameter => onChange({ ...feature, diameter })} />;
+  let cutThrough = null;
   if (feature.shape === 'slot') {
     const slot = feature;
     opening = <>
@@ -61,6 +62,12 @@ function KeychainFields({ feature, rotationPreview, onPreview, onChange }: {
       <NumberField label="Slot length" min={diameter} value={slot.length} commitOnBlur
         onChange={length => onChange({ ...slot, length })} />
     </>;
+  } else {
+    const hole = feature;
+    cutThrough = <label className="feature-select">Cut through <select value={hole.cutThrough ?? 'none'}
+      onChange={event => onChange({ ...hole, cutThrough: event.currentTarget.value as KeychainCutThrough })}>
+      <option value="none">None</option><option value="base">Base</option><option value="all">All</option>
+    </select></label>;
   }
   return <>
     <label className="feature-select">Opening <select value={feature.shape ?? 'round'}
@@ -68,6 +75,7 @@ function KeychainFields({ feature, rotationPreview, onPreview, onChange }: {
       <option value="round">Hole</option><option value="slot">Slot</option>
     </select></label>
     {opening}
+    {cutThrough}
     <NumberField label="Frame width" value={frame} min={0.01} commitOnBlur
       onChange={frame => onChange({ ...feature, frame })} />
     <div className="feature-rotation">

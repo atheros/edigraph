@@ -29,7 +29,7 @@ The workspace bar offers Copy, Cut, Paste, Move (**M**, `arrows-move`), Raise, a
 
 ## Print feature tools
 
-Magnet (**N**, `magnet`) places blind pockets from the underside of the base. The default is round with an 8 mm diameter and 1.8 mm depth. Rectangular pockets use independent width and length. Every pocket must fit inside the backing and leave material above it.
+Magnet (**N**, `magnet`) places blind pockets from the underside of the base. The default round pocket has an 8.2 mm diameter and a 1.8 mm depth. This gives an 8 mm magnet 0.2 mm of diametral clearance. Rectangular pockets use independent width and length. Every pocket must fit inside the backing and leave material above it.
 
 Keychain (**K**, `key`) starts an inverted-U loop at the upper edge in the flat view. The default round opening is 2.5 mm and the frame is 1.5 mm wide. A slot has straight sides, rounded ends, and separate width and length controls. Rotate the loop clockwise from 0 to 360° around its attachment point. The loop is as thick as the base and shares its color. The frame must overlap the backing and the opening must stay clear.
 
@@ -72,7 +72,7 @@ Store the applied, versioned profile with each project. Include its name, base t
 | --- | ---: |
 | Pixel pitch | 2.5 mm |
 | Layer thickness | 0.4 mm |
-| Base thickness | 2 mm |
+| Base thickness | 4 mm |
 | Base offset | 2.5 mm |
 
 **Base offset** is a nonnegative distance in millimeters applied outward from the artwork footprint. The default adds a one-pixel-width border at the default pitch. The field accepts smaller distances, including zero to start with the artwork footprint itself. Then apply corner rounding, clamping where needed to keep the relief supported. Hide base controls when the base is disabled. Preview dimensions come from the resulting mesh.

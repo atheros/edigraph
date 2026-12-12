@@ -6,14 +6,15 @@ type FeatureAnchor = Position & { id: string };
 export type MagnetPocket = FeatureAnchor & { kind: 'magnet'; depth: number } & (
   { shape: 'round'; diameter: number } | { shape: 'rectangle'; width: number; length: number }
 );
+export type KeychainCutThrough = 'none' | 'base' | 'all';
 export type KeychainLoop = FeatureAnchor & { kind: 'keychain'; diameter: number; frame: number; rotation?: number } & (
-  { shape?: 'round' } | { shape: 'slot'; length: number }
+  { shape?: 'round'; cutThrough?: KeychainCutThrough } | { shape: 'slot'; length: number }
 );
 export type PrintFeature = MagnetPocket | KeychainLoop;
 export type CenterAxis = 'both' | 'x' | 'y';
 export type Polygon = [number, number][];
 
-export const DEFAULT_MAGNET = { kind: 'magnet', shape: 'round', diameter: 8, depth: 1.8 } as const;
+export const DEFAULT_MAGNET = { kind: 'magnet', shape: 'round', diameter: 8.2, depth: 1.8 } as const;
 export const DEFAULT_KEYCHAIN = { kind: 'keychain', diameter: 2.5, frame: 1.5 } as const;
 const SIDES = 64;
 
@@ -48,11 +49,14 @@ export function readFeatures(data: unknown): PrintFeature[] {
       }
     }
     if (value.kind === 'keychain' && size(value.diameter) && size(value.frame)) {
-      const { diameter, frame, shape, length, rotation } = value;
+      const { diameter, frame, shape, length, rotation, cutThrough } = value;
       if (rotation !== undefined && (!Number.isFinite(rotation) || rotation < 0 || rotation > 360)) throw invalid();
       const loop = { ...anchor, kind: 'keychain' as const, diameter, frame, ...(rotation !== undefined && { rotation }) };
       if (shape === 'slot' && size(length) && length >= diameter) return { ...loop, shape, length };
-      if (shape === 'round' || shape === undefined) return { ...loop, ...(shape && { shape }) };
+      if (shape === 'round' || shape === undefined) {
+        if (cutThrough !== undefined && cutThrough !== 'none' && cutThrough !== 'base' && cutThrough !== 'all') throw invalid();
+        return { ...loop, ...(shape && { shape }), ...(cutThrough !== undefined && { cutThrough }) };
+      }
     }
     throw invalid();
   });
