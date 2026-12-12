@@ -15,7 +15,20 @@ Choose **Color map** or **Height map** from the Export menu. Both maps use the s
 
 Color maps support indexed and RGBA PNG. Height maps support 8-bit and 16-bit grayscale PNG, plus 16-bit PGM. Edigraph shows the model’s actual color count or height when the selected format cannot store it exactly.
 
-## Export through MCP
+## MCP in the desktop app
+
+Open **Settings → MCP Server** and turn on **Enable local HTTP server**. The setting is off by default and persists in `mcp.json` in Edigraph’s app config directory. To configure it directly, set `enabled` to `true` or `false` while Edigraph is closed. The server runs while Edigraph is open.
+
+Use the **Streamable HTTP** transport and the URL `http://127.0.0.1:31358/mcp`. Use **Copy header** to get the full `Bearer …` value for the client’s `Authorization` header. The token grants access to the open document and supported local project and export paths.
+
+- `get_project` reads the open document. Set `includeCells` to `true` to include voxel columns.
+- `draw_stroke` takes a drawing tool, a list of signed XY and zero-based Z coordinates, and an optional RGB hex color. Each call is one undo step.
+- `load_project` opens a saved project at an absolute path. Set `replaceUnsaved` to `true` to discard unsaved changes.
+- `save_project` writes the active document to a new absolute `.edigraph` path.
+- `get_print_preview` returns the validated print mesh’s bounds in millimeters and its triangle count.
+- The export tools below also work over HTTP. Omit `projectPath` to export from the open document and use an absolute path for `outputPath`.
+
+## Export through stdio MCP
 
 Connect the MCP client to the stdio server with command `node` and the absolute path to `src/mcp.ts` as its argument. Use Node.js 24 or later and install the project dependencies first. Run `npm run --silent mcp` to launch it from the repository.
 

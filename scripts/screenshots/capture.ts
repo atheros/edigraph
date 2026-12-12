@@ -6,8 +6,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium, type Browser, type Locator, type Page } from 'playwright';
 import { createServer, type ViteDevServer } from 'vite';
 import { THEMES, type Theme } from '../../src/appearance.ts';
-import { writeProject } from '../../src/core/model.ts';
-import { alpineProject } from './alpine.ts';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const output = join(root, 'docs', 'screenshots');
@@ -67,27 +65,24 @@ async function captureThemes(browser: Browser, url: string, staging: string) {
   const camera = page.getByRole('group', { name: 'Workspace camera', exact: true });
   const ready = page.locator('.preview-state.ready').filter({ hasText: 'Print-ready' });
   const saved = page.locator('.save-state.saved');
-  const project = alpineProject();
 
   try {
     await page.goto(url);
-    await ready.waitFor();
-    await page.locator('input[type="file"][accept*=".edigraph"]').setInputFiles({
-      name: `${project.name}.edigraph`,
-      mimeType: 'application/json',
-      buffer: Buffer.from(writeProject(project)),
-    });
-    await page.waitForFunction(name => document.querySelector<HTMLInputElement>('.project-name')?.value === name, project.name);
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    await page.getByRole('dialog', { name: 'New model', exact: true })
+      .getByRole('button', { name: 'Alpine sunset', exact: true }).click();
+    await page.waitForFunction(() => document.querySelector<HTMLInputElement>('.project-name')?.value === 'Alpine sunset');
     await ready.waitFor();
 
     for (const theme of THEMES) {
       const capture = captures[theme];
       console.log(`Capturing ${capture.label}`);
       await settings.click();
-      const appearance = page.getByRole('dialog', { name: 'Appearance settings', exact: true });
-      await appearance.getByRole('button', { name: capture.label }).click();
+      const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
+      const appearance = dialog.getByRole('tabpanel', { name: 'Appearance', exact: true });
+      await appearance.getByRole('button', { name: capture.label, exact: true }).click();
       await appearance.getByRole('button', { name: capture.mode, exact: true }).click();
-      await settings.click();
+      await dialog.getByRole('button', { name: 'Close settings', exact: true }).click();
       await page.locator(`html[data-theme="${theme}"][data-mode="${capture.mode.toLowerCase()}"]`).waitFor();
 
       // The compact themes show an abbreviated camera label.

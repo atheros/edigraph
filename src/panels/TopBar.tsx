@@ -4,7 +4,8 @@ import { IconButton } from '../components/IconButton.tsx';
 import type { Appearance } from '../appearance.ts';
 import { useTheme } from '../ThemeContext.ts';
 import { ExportMenu, type ExportMenuProps } from './ExportMenu.tsx';
-import { SettingsMenu } from './SettingsMenu.tsx';
+import { SettingsDialog } from './SettingsDialog.tsx';
+import type { DesktopMcpSettings } from '../useDesktopMcp.ts';
 
 function SaveState({ saved }: { saved: boolean }) {
   if (saved) return <span className="save-state saved"><span className="save-dot" aria-hidden="true" />Saved</span>;
@@ -18,6 +19,7 @@ export function TopBar(props: {
   exportMenu: ExportMenuProps;
   appearance: Appearance; onAppearance: (appearance: Appearance) => void;
   viewControls: ReactNode;
+  mcp: DesktopMcpSettings;
 }) {
   const theme = useTheme();
   // Darkroom centers the view controls in the bar, Workshop puts them before Export, and Arcade keeps them in the viewport window.
@@ -46,7 +48,7 @@ export function TopBar(props: {
       <div className="history-actions">
         <IconButton label="Undo (Ctrl+Z)" onClick={props.onUndo} disabled={!props.canUndo}><IconArrowBackUp size={18} /></IconButton>
         <IconButton label="Redo (Ctrl+Y)" onClick={props.onRedo} disabled={!props.canRedo}><IconArrowForwardUp size={18} /></IconButton>
-        <SettingsMenu appearance={props.appearance} onChange={props.onAppearance} />
+        <SettingsDialog appearance={props.appearance} onChange={props.onAppearance} mcp={props.mcp} />
       </div>
       {trailingControls}
       <ExportMenu {...props.exportMenu} />

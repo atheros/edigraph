@@ -5,6 +5,8 @@ export const COLOR_MAP_FORMATS = ['indexed-png', 'rgba-png'] as const;
 export const HEIGHT_MAP_FORMATS = ['gray16-png', 'gray8-png', 'gray16-pgm'] as const;
 export type ImageMap = 'color-map' | 'height-map';
 export type ImageFormat = typeof COLOR_MAP_FORMATS[number] | typeof HEIGHT_MAP_FORMATS[number];
+type MapJpegFormat = 'color-jpeg' | 'height-jpeg';
+export type DesktopImageFormat = ImageFormat | MapJpegFormat;
 
 export const IMAGE_FORMATS = {
   'indexed-png': { map: 'color-map', label: 'PNG · Indexed', extension: 'png', mime: 'image/png', bytesPerPixel: 1 },
@@ -12,7 +14,9 @@ export const IMAGE_FORMATS = {
   'gray16-png': { map: 'height-map', label: 'PNG · 16-bit grayscale', extension: 'png', mime: 'image/png', bytesPerPixel: 2 },
   'gray8-png': { map: 'height-map', label: 'PNG · 8-bit grayscale', extension: 'png', mime: 'image/png', bytesPerPixel: 1 },
   'gray16-pgm': { map: 'height-map', label: 'PGM · 16-bit grayscale', extension: 'pgm', mime: 'image/x-portable-graymap', bytesPerPixel: 2 },
-} as const satisfies Record<ImageFormat, { map: ImageMap; label: string; extension: string; mime: string; bytesPerPixel: number }>;
+  'color-jpeg': { map: 'color-map', label: 'JPEG', extension: 'jpg', mime: 'image/jpeg', bytesPerPixel: 4 },
+  'height-jpeg': { map: 'height-map', label: 'JPEG · Grayscale', extension: 'jpg', mime: 'image/jpeg', bytesPerPixel: 4 },
+} as const satisfies Record<DesktopImageFormat, { map: ImageMap; label: string; extension: string; mime: string; bytesPerPixel: number }>;
 
 const MAX_RASTER_BYTES = 64 * 1024 * 1024;
 const MAX_PALETTE_ENTRIES = 256;
@@ -40,7 +44,7 @@ export function inspectImageMap(cells: readonly Cell[]) {
 
 export type ImageMapInfo = ReturnType<typeof inspectImageMap>;
 
-export function imageExportProblem(info: ImageMapInfo, format: ImageFormat): string | undefined {
+export function imageExportProblem(info: ImageMapInfo, format: DesktopImageFormat): string | undefined {
   if (!info.width) return 'Draw at least one voxel to export a map.';
   if (format === 'indexed-png' && info.colors.size + Number(info.background) > MAX_PALETTE_ENTRIES) {
     const background = info.background ? ' plus a transparent background' : '';
@@ -49,15 +53,18 @@ export function imageExportProblem(info: ImageMapInfo, format: ImageFormat): str
   if (format === 'gray8-png' && info.maxHeight > 255) {
     return `The tallest column is ${info.maxHeight} voxels. 8-bit PNG supports heights up to 255. Choose a 16-bit format to keep every height.`;
   }
-  if (IMAGE_FORMATS[format].map === 'height-map' && info.maxHeight > 65535) {
+  if ((format === 'gray16-png' || format === 'gray16-pgm') && info.maxHeight > 65535) {
     return `The tallest column is ${info.maxHeight} voxels. 16-bit height maps support heights up to 65,535.`;
   }
   if (rowStride(info.width, format) * info.rows > MAX_RASTER_BYTES) {
     return `This ${info.width} × ${info.rows} map exceeds Edigraph’s 64 MiB limit for the uncompressed raster at this bit depth.`;
   }
+  if (IMAGE_FORMATS[format].extension === 'jpg' && Math.max(info.width, info.rows) > 16384) {
+    return 'JPEG maps support up to 16,384 pixels per side. Choose PNG or PGM for a larger map.';
+  }
 }
 
-function rowStride(width: number, format: ImageFormat) {
+function rowStride(width: number, format: DesktopImageFormat) {
   const filterByte = IMAGE_FORMATS[format].extension === 'png' ? 1 : 0;
   return width * IMAGE_FORMATS[format].bytesPerPixel + filterByte;
 }
@@ -114,7 +121,7 @@ function rgb(color: Color) {
   return [(value >>> 16) & 255, (value >>> 8) & 255, value & 255];
 }
 
-export function encodeImageMap(cells: readonly Cell[], format: ImageFormat, palette: readonly Color[] = []) {
+function mapRaster(cells: readonly Cell[], format: DesktopImageFormat, palette: readonly Color[] = []) {
   const info = inspectImageMap(cells);
   const problem = imageExportProblem(info, format);
   if (problem) throw new Error(problem);
@@ -124,6 +131,10 @@ export function encodeImageMap(cells: readonly Cell[], format: ImageFormat, pale
   const pixels = new Uint8Array(stride * info.rows);
   const view = new DataView(pixels.buffer);
   const sampleOffset = extension === 'png' ? 1 : 0;
+  if (format === 'color-jpeg') pixels.fill(255);
+  if (format === 'height-jpeg') {
+    for (let offset = 3; offset < pixels.length; offset += 4) pixels[offset] = 255;
+  }
   const indexed = format === 'indexed-png';
   const colors = indexed ? orderedColors(info.colors, palette) : [];
   const indices = new Map(colors.map((color, index) => [color, index]));
@@ -148,7 +159,8 @@ export function encodeImageMap(cells: readonly Cell[], format: ImageFormat, pale
     const offset = (info.maxY - y) * stride + sampleOffset + (x - info.minX) * bytesPerPixel;
     if (map === 'height-map') {
       const count = height(runs);
-      if (bytesPerPixel === 1) pixels[offset] = count;
+      if (format === 'height-jpeg') pixels.fill(Math.round(count / info.maxHeight * 255), offset, offset + 3);
+      else if (bytesPerPixel === 1) pixels[offset] = count;
       else view.setUint16(offset, count);
     } else {
       const color = runs[runs.length - 1].color;
@@ -159,13 +171,29 @@ export function encodeImageMap(cells: readonly Cell[], format: ImageFormat, pale
       }
     }
   }
+  return { info, pixels, paletteChunks };
+}
 
+export function encodeImageMap(cells: readonly Cell[], format: ImageFormat, palette: readonly Color[] = []) {
+  const { info, pixels, paletteChunks } = mapRaster(cells, format, palette);
+  const { extension, bytesPerPixel, map } = IMAGE_FORMATS[format];
   if (extension === 'pgm') {
     const header = new TextEncoder().encode(`P5\n${info.width} ${info.rows}\n65535\n`);
     return join([header, pixels]);
   }
   let colorType = 0;
-  if (indexed) colorType = 3;
+  if (format === 'indexed-png') colorType = 3;
   if (format === 'rgba-png') colorType = 6;
   return png(info, pixels, map === 'height-map' ? bytesPerPixel * 8 : 8, colorType, paletteChunks);
+}
+
+export async function encodeJpegMap(cells: readonly Cell[], format: MapJpegFormat) {
+  const { info, pixels } = mapRaster(cells, format);
+  const canvas = new OffscreenCanvas(info.width, info.rows);
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Could not create the JPEG image.');
+  context.putImageData(new ImageData(new Uint8ClampedArray(pixels.buffer), info.width, info.rows), 0, 0);
+  const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.95 });
+  if (blob.type !== 'image/jpeg') throw new Error('JPEG encoding is unavailable.');
+  return new Uint8Array(await blob.arrayBuffer());
 }

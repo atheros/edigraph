@@ -46,7 +46,7 @@
   & .save-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
   & .save-state.saved .save-dot { background: var(--accent); }
   & .topbar-center { flex: none; }
-  & .topbar-actions { flex: 1 1 0; justify-content: flex-end; gap: 4px; }
+  & .topbar-actions { flex: 1 1 0; min-width: max-content; justify-content: flex-end; gap: 4px; }
   & .file-actions, & .history-actions { gap: 4px; }
   & .history-actions::before { content: ''; width: 1px; height: 20px; margin: 0 4px; background: var(--divider); }
   & .icon-button { width: 34px; height: 34px; border-radius: 8px; color: var(--soft); }
@@ -186,7 +186,9 @@
   & .color-modes { padding: 2px; border-radius: 7px; }
   & .color-modes button { height: 24px; padding: 0 10px; border-radius: 5px; font-size: 12px; font-weight: 400; }
 
-  & .settings-menu .segments button { height: 28px; }
+  & .settings-tabs button[aria-selected="true"] { color: var(--accent-text); }
+  & .settings-section .segments button { height: 32px; }
+  & .model-tile-fresh { border-color: color-mix(in srgb, var(--focus) 55%, var(--pop-line)); }
   & .notice { border-radius: 10px; background: var(--ink-strong); color: var(--bg); box-shadow: var(--pop-shadow); }
 }
 
@@ -203,4 +205,18 @@
 @media (max-width: 960px) {
   [data-theme="darkroom"] { --print-w: 250px; }
   [data-theme="darkroom"] .segments button svg { display: none; }
+  [data-theme="darkroom"] .topbar { gap: 8px; padding-inline: 8px; }
+  [data-theme="darkroom"] .topbar .export-button kbd, [data-theme="darkroom"] .topbar .segment-long { display: none; }
+  [data-theme="darkroom"] .topbar .segment-short { display: inline; }
+}
+@media (max-width: 860px) {
+  [data-theme="darkroom"] {
+    & .topbar-start { gap: 7px; }
+    & .topbar .icon-button { width: 30px; }
+    & .topbar .export-control { margin-left: 4px; }
+    & .topbar .export-button svg, & .history-actions::before { display: none; }
+    & .topbar .view-controls { gap: 5px; }
+    & .topbar .segments button { padding-inline: 7px; }
+    & .topbar .layer-field input { width: 40px; }
+  }
 }

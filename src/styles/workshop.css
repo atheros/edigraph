@@ -165,10 +165,17 @@
   & .color-modes button { height: 26px; padding: 0 10px; font-size: 11px; }
   & .color-modes .segments-caption { display: none; }
 
-  & .settings-menu { font-family: var(--font-mono); }
-  & .settings-menu .segments { border: 1px solid var(--rule); }
-  & .settings-menu .segments-caption { display: none; }
-  & .settings-menu .segments button { height: 30px; }
+  & .settings-heading h2, & .settings-section h3, & .settings-tabs button, & .theme-option-label,
+  & .project-dialog h2, & .project-button, & .model-tile-caption strong {
+    font-family: var(--font-mono);
+  }
+  & .settings-tabs { gap: 0; }
+  & .settings-tabs button { border-inline-start: 1px solid var(--rule); }
+  & .settings-tabs button:last-child { border-inline-end: 1px solid var(--rule); }
+  & .settings-tabs button[aria-selected="true"] { background: var(--inv-bg); color: var(--inv-ink); }
+  & .settings-section .segments { border: 1px solid var(--rule); }
+  & .settings-section .segments button { height: 32px; }
+  & .model-tile-fresh .model-tile-art { background-color: var(--preview-bg); }
   & .notice { background: var(--inv-bg); color: var(--inv-ink); font-family: var(--font-mono); box-shadow: var(--pop-shadow); }
 }
 
@@ -186,4 +193,12 @@
   [data-theme="workshop"] .export-control { flex-basis: 96px; }
   [data-theme="workshop"] .export-button svg { display: none; }
   [data-theme="workshop"] .status-cell { display: none; }
+}
+@media (max-width: 860px) {
+  [data-theme="workshop"] .identity { width: 54px; }
+  [data-theme="workshop"] .brand { display: none; }
+  [data-theme="workshop"] .document { padding-inline: 8px; }
+  [data-theme="workshop"] .topbar-actions { min-width: max-content; }
+  [data-theme="workshop"] .topbar .layer-field { padding-inline: 7px; }
+  [data-theme="workshop"] .topbar .layer-field input { width: 44px; }
 }

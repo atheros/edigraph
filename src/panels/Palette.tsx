@@ -145,14 +145,18 @@ function SwatchGrid({ palette, slots, onSlot, onAdd }: PaletteProps & Pick<Palet
       const assigned = slotsOf(color, slots);
       const className = ['swatch', ...assigned.map(slot => `slot-${slot}`)].join(' ');
       return <button key={color} className={className} aria-label={swatchLabel(name, assigned)}
-        title={name} style={{ background: color }} {...pickHandlers(color, onSlot)} />;
+        title={name} style={{ background: color }} {...pickHandlers(color, onSlot)}>
+        {assigned.length > 0 && <SlotBadges assigned={assigned} />}
+      </button>;
     })}
     <AddColor onAdd={onAdd} />
   </div>;
 }
 
 function SlotBadges({ assigned }: { assigned: number[] }) {
-  return <span className="slot-badges">{assigned.map(slot => <span key={slot} className={`slot-badge slot-${slot}`}>{slot}</span>)}</span>;
+  return <span className="slot-badges" aria-hidden="true">
+    {assigned.map(slot => <span key={slot} className={`slot-badge slot-${slot}`}>{slot}</span>)}
+  </span>;
 }
 
 /** Workshop: a ruled list with a name, slot badges, and an edit button per color. */

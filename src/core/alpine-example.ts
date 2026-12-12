@@ -1,4 +1,4 @@
-import { DEFAULT_PROFILE, type Cell, type Color, type Project } from '../../src/core/model.ts';
+import { DEFAULT_PROFILE, type Cell, type Color, type Project } from './model.ts';
 
 const palette = {
   Apricot: '#e98265',

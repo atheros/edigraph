@@ -1,27 +1,33 @@
 import { useEffect, useRef, useState } from 'react';
 import { IconFileExport } from '@tabler/icons-react';
 import { useDismiss } from '../components/useDismiss.ts';
+import type { PrintMesh } from '../core/print.ts';
 import type { ExportFeatures, ExportOptions, ModelFormat } from '../exporters/export.ts';
-import type { ImageFormat, ImageMap, ImageMapInfo } from '../exporters/image.ts';
+import type { DesktopImageFormat, ImageMap, ImageMapInfo } from '../exporters/image.ts';
 import { ExportDialog } from './ExportDialog.tsx';
 import { ImageExportDialog } from './ImageExportDialog.tsx';
+import { PreviewExportDialog } from './PreviewExportDialog.tsx';
 
-type ExportTarget = ModelFormat | ImageMap;
+type ExportTarget = ModelFormat | ImageMap | '3d-preview';
 export type ExportMenuProps = {
   features: ExportFeatures;
   exporting: boolean;
-  onExport: (options: ExportOptions | ImageFormat) => void;
+  onExport: (options: ExportOptions | DesktopImageFormat) => void;
+  previewMesh?: PrintMesh;
+  previewError?: string;
+  onExportPreview: (blob: Blob) => Promise<boolean>;
   inspectImage: () => { info: ImageMapInfo; indexed: boolean };
 };
 
 const formats: { id: ExportTarget; name: string; note: string }[] = [
   { id: '3mf', name: '3MF', note: 'Basic, multi-part, or multi-extruder' },
   { id: 'stl', name: 'Binary STL', note: 'Millimeters or inches' },
-  { id: 'color-map', name: 'Color map', note: 'Indexed or RGBA PNG' },
-  { id: 'height-map', name: 'Height map', note: 'Grayscale PNG or PGM' },
+  { id: '3d-preview', name: '3D preview', note: 'Frame a PNG or JPEG image' },
+  { id: 'color-map', name: 'Color map', note: 'PNG or JPEG' },
+  { id: 'height-map', name: 'Height map', note: 'Grayscale PNG, JPEG, or PGM' },
 ];
 
-export function ExportMenu({ features, exporting, onExport, inspectImage }: ExportMenuProps) {
+export function ExportMenu({ features, exporting, onExport, inspectImage, previewMesh, previewError, onExportPreview }: ExportMenuProps) {
   const disabled = !features.model.voxels;
   const [open, setOpen] = useState(false);
   const [dialogFormat, setDialogFormat] = useState<ExportTarget>();
@@ -60,6 +66,8 @@ export function ExportMenu({ features, exporting, onExport, inspectImage }: Expo
   let dialog = null;
   if (dialogFormat === 'color-map' || dialogFormat === 'height-map') {
     dialog = <ImageExportDialog map={dialogFormat} inspect={inspectImage} onExport={onExport} onClose={closeDialog} />;
+  } else if (dialogFormat === '3d-preview') {
+    dialog = <PreviewExportDialog mesh={previewMesh} printError={previewError} onExport={onExportPreview} onClose={closeDialog} />;
   } else if (dialogFormat) {
     dialog = <ExportDialog format={dialogFormat} features={features} onExport={onExport} onClose={closeDialog} />;
   }

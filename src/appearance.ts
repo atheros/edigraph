@@ -6,6 +6,16 @@ export type Appearance = { theme: Theme; mode: Mode };
 
 export const DEFAULT_APPEARANCE: Appearance = { theme: 'darkroom', mode: 'system' };
 const STORAGE_KEY = 'edigraph.appearance';
+const WELCOME_KEY = 'edigraph.welcomeCompleted';
+
+export function hasCompletedWelcome(): boolean {
+  try { return localStorage.getItem(WELCOME_KEY) === 'true'; }
+  catch { return false; }
+}
+
+export function completeWelcome() {
+  try { localStorage.setItem(WELCOME_KEY, 'true'); } catch { /* Preferences are optional. */ }
+}
 
 export function parseAppearance(raw: string | null): Appearance {
   try {

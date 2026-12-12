@@ -79,7 +79,7 @@ export function paletteEntries(colors: readonly Color[], names?: PaletteNames): 
 
 export const CHUNK_SIZE = 24;
 export const MAX_LAYER = 65535;
-const MAX_COORDINATE = 2 ** 31 - 1;
+export const MAX_COORDINATE = 2 ** 31 - 1;
 const EMPTY: Column = [];
 
 export const cellKey = (x: number, y: number) => `${x},${y}`;

@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  AmbientLight, Box3, BufferAttribute, BufferGeometry, Color as ThreeColor,
-  DirectionalLight, DoubleSide, EdgesGeometry, Group, LineBasicMaterial, LineSegments,
-  Mesh, MeshBasicMaterial, MeshStandardMaterial, OrthographicCamera, Plane, PlaneGeometry, Raycaster, Scene,
+  Box3, DoubleSide, EdgesGeometry, Group, LineBasicMaterial, LineSegments,
+  Mesh, MeshBasicMaterial, OrthographicCamera, Plane, PlaneGeometry, Raycaster, Scene,
   ShaderMaterial, SRGBColorSpace, Vector2, Vector3, WebGLRenderer, BoxGeometry,
 } from 'three';
 import { CHUNK_SIZE, height, type Bounds, type Point, type Profile, type Tool, type VoxelModel } from './core/model.ts';
@@ -13,6 +12,7 @@ import type { ReferenceImage, ReferenceImageRect } from './referenceImage.ts';
 import { ReferenceImageDisplay } from './ReferenceImageDisplay.ts';
 import { SelectionDisplay } from './SelectionDisplay.ts';
 import { FeatureDisplay } from './FeatureDisplay.ts';
+import { lightModel, modelGeometry, modelMaterial } from './modelScene.ts';
 import { featureOutlines, isFeatureTool, type Position, type PrintFeature } from './core/features.ts';
 
 export type CameraMode = 'flat' | 'isometric' | '3d';
@@ -55,28 +55,6 @@ type ViewportProps = {
   onHover?: (target?: Target) => void;
   onZoom?: (zoom: number) => void;
 };
-
-function geometryOf(data: DisplayMesh | PrintMesh) {
-  let positions: Float32Array;
-  if ('indices' in data) {
-    positions = new Float32Array(data.indices.length * 3);
-    for (let i = 0; i < data.indices.length; i++) {
-      const source = data.indices[i] * 3;
-      for (let axis = 0; axis < 3; axis++) positions[i * 3 + axis] = data.positions[source + axis];
-    }
-  } else positions = data.positions;
-  const colors = new Float32Array(positions.length);
-  const ink = new ThreeColor();
-  for (let i = 0; i < data.colors.length; i++) {
-    ink.setHex(data.colors[i], SRGBColorSpace);
-    for (let corner = 0; corner < 3; corner++) colors.set([ink.r, ink.g, ink.b], i * 9 + corner * 3);
-  }
-  const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new BufferAttribute(positions, 3));
-  geometry.setAttribute('color', new BufferAttribute(colors, 3));
-  geometry.computeVertexNormals();
-  return geometry;
-}
 
 function rgb(hex: string) {
   const value = Number.parseInt(hex.replace('#', '').slice(0, 6), 16) || 0;
@@ -149,15 +127,10 @@ export function Viewport(props: ViewportProps) {
     const canvas = renderer.domElement;
     const scene = new Scene();
     const camera = new OrthographicCamera(-1, 1, 1, -1, 0.01, 1e6);
-    const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.02 });
+    const material = modelMaterial();
     const objects = new Group();
-    scene.add(objects, new AmbientLight(0xfff6f7, 1.75));
-    const light = new DirectionalLight(0xfffcf4, 2.0);
-    light.position.set(-35, -45, 80);
-    scene.add(light);
-    const rim = new DirectionalLight(0xd9c8ff, 0.65);
-    rim.position.set(45, 55, 25);
-    scene.add(rim);
+    scene.add(objects);
+    lightModel(scene);
 
     const grid = new Mesh(new PlaneGeometry(2, 2), gridMaterial());
     grid.visible = false;
@@ -316,7 +289,7 @@ export function Viewport(props: ViewportProps) {
         canvasMeshes.delete(id);
       }
       if (!data?.positions.length) return;
-      const mesh = new Mesh(geometryOf(data), material);
+      const mesh = new Mesh(modelGeometry(data), material);
       mesh.position.set(data.origin[0], data.origin[1], 0);
       objects.add(mesh);
       canvasMeshes.set(id, { mesh, data });

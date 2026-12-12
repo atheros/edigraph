@@ -1,19 +1,19 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { IconFileExport } from '@tabler/icons-react';
 import {
-  COLOR_MAP_FORMATS, HEIGHT_MAP_FORMATS, IMAGE_FORMATS, imageExportProblem, type ImageFormat, type ImageMap, type ImageMapInfo,
+  COLOR_MAP_FORMATS, HEIGHT_MAP_FORMATS, IMAGE_FORMATS, imageExportProblem, type DesktopImageFormat, type ImageMap, type ImageMapInfo,
 } from '../exporters/image.ts';
 
 export function ImageExportDialog({ map, inspect, onExport, onClose }: {
   map: ImageMap;
   inspect: () => { info: ImageMapInfo; indexed: boolean };
-  onExport: (format: ImageFormat) => void;
+  onExport: (format: DesktopImageFormat) => void;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const id = useId();
   const [{ info, indexed }] = useState(inspect);
-  const [format, setFormat] = useState<ImageFormat>(() => {
+  const [format, setFormat] = useState<DesktopImageFormat>(() => {
     if (map === 'height-map') return 'gray16-png';
     return indexed ? 'indexed-png' : 'rgba-png';
   });
@@ -21,13 +21,15 @@ export function ImageExportDialog({ map, inspect, onExport, onClose }: {
 
   const problem = imageExportProblem(info, format);
   let title = 'Export color map';
-  let formats: readonly ImageFormat[] = COLOR_MAP_FORMATS;
+  let formats: readonly DesktopImageFormat[] = [...COLOR_MAP_FORMATS, 'color-jpeg'];
   let note = 'One pixel per column, using the top voxel’s color. Empty pixels are transparent.';
   if (map === 'height-map') {
     title = 'Export height map';
-    formats = HEIGHT_MAP_FORMATS;
+    formats = [...HEIGHT_MAP_FORMATS, 'height-jpeg'];
     note = 'One pixel per column, storing its height in voxels. Empty pixels are zero.';
   }
+  if (format === 'color-jpeg') note = 'One pixel per column, using the top voxel’s color. JPEG is lossy and fills empty pixels with white.';
+  if (format === 'height-jpeg') note = 'JPEG scales heights from black at zero to white at the tallest column. Compression can alter pixel values.';
   let description = `${id}-note`;
   if (problem) description += ` ${id}-problem`;
 
@@ -43,7 +45,7 @@ export function ImageExportDialog({ map, inspect, onExport, onClose }: {
       <div>
         <label className="export-field">Format
           <select value={format} aria-describedby={description} onChange={event => {
-            setFormat(event.currentTarget.value as ImageFormat);
+            setFormat(event.currentTarget.value as DesktopImageFormat);
           }}>
             {formats.map(value => <option key={value} value={value}>{IMAGE_FORMATS[value].label}</option>)}
           </select>

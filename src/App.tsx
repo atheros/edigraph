@@ -1,18 +1,22 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { isTauri } from '@tauri-apps/api/core';
-import { applyAppearance, loadAppearance, resolveMode, saveAppearance, systemDark, type Appearance } from './appearance.ts';
+import { applyAppearance, completeWelcome, hasCompletedWelcome, loadAppearance, resolveMode, saveAppearance, systemDark,
+  type Appearance } from './appearance.ts';
 import { Notice } from './components/Notice.tsx';
 import {
-  DEFAULT_PALETTE, DEFAULT_PROFILE, exampleProject, height, paletteEntries, readProject, writeProject, VoxelModel, cellKey,
+  DEFAULT_PALETTE, height, paletteEntries, readProject, writeProject, VoxelModel, cellKey,
   type Color, type PaletteChange, type PaletteEntry, type Profile, type Project, type Tool, type VoxelSpan,
 } from './core/model.ts';
+import { blankProject } from './core/example-projects.ts';
 import { isSelectionTool } from './core/selection.ts';
 import { isFeatureTool } from './core/features.ts';
 import type { DisplayMesh } from './core/edit-mesh.ts';
 import { listExportFeatures, type ExportOptions } from './exporters/export.ts';
-import { IMAGE_FORMATS, inspectImageMap, type ImageFormat } from './exporters/image.ts';
+import { IMAGE_FORMATS, inspectImageMap, type DesktopImageFormat } from './exporters/image.ts';
 import type { BackingOutline, PrintMesh } from './core/print.ts';
 import { openNativeProject, saveBytes } from './files.ts';
+import type { DrawingStroke, PrintJob, PrintResult } from './mcp-desktop.ts';
 import { PrintPanel } from './panels/PrintPanel.tsx';
 import { FeaturePanel } from './panels/FeaturePanel.tsx';
 import { Panel } from './components/Panel.tsx';
@@ -21,17 +25,25 @@ import { ReferenceImageControls } from './panels/ReferenceImageControls.tsx';
 import { SelectionActions, SelectionOptions } from './panels/SelectionPanel.tsx';
 import { ToolDock, toolForKey } from './panels/ToolDock.tsx';
 import { TopBar } from './panels/TopBar.tsx';
+import { ModelPicker } from './panels/ModelPicker.tsx';
+import { UnsavedProjectDialog } from './panels/UnsavedProjectDialog.tsx';
+import { WelcomeDialog } from './panels/WelcomeDialog.tsx';
 import { ViewControls } from './panels/ViewControls.tsx';
 import { Workspace } from './panels/Workspace.tsx';
 import { readReferenceImage, type ReferenceImage } from './referenceImage.ts';
+import { projectThumbnail } from './projectThumbnail.ts';
+import { listRecentProjects, readRecentProject, rememberRecentProject, type RecentProject } from './recentProjects.ts';
 import { ThemeContext } from './ThemeContext.ts';
 import { useVoxelSelection } from './useVoxelSelection.ts';
 import { usePrintFeatures } from './usePrintFeatures.ts';
+import { useDesktopMcp } from './useDesktopMcp.ts';
 import type { CameraMode, Target } from './Viewport.tsx';
 import type { EditReply, EditRequest } from './workers/edit.worker.ts';
 import type { PrintReply, PrintRequest } from './workers/print.worker.ts';
 
 const emptyMeshes = new Map<string, DisplayMesh>();
+type ProjectAction = 'new' | 'open';
+type AppStage = 'welcome' | 'picker' | 'editor';
 
 function updateChunks(prev: Map<string, DisplayMesh>, result: [string, DisplayMesh][], reset: boolean) {
   if (!result.length && !reset) return prev;
@@ -64,12 +76,19 @@ function useAppearance() {
 }
 
 export function App() {
-  const [initial] = useState(exampleProject);
+  const [initial] = useState(blankProject);
   const [initialModel] = useState(() => new VoxelModel(initial.cells, undefined, initial.features, paletteEntries(initial.palette, initial.paletteNames)));
   const model = useRef(initialModel);
   const swatches = model.current.palette;
   const generation = useRef(0);
   const [appearance, setAppearance, appearanceKey] = useAppearance();
+  const [stage, setStage] = useState<AppStage>(() => hasCompletedWelcome() ? 'picker' : 'welcome');
+  const [hasProject, setHasProject] = useState(false);
+  const [recent, setRecent] = useState<RecentProject[]>();
+  const [projectAction, setProjectAction] = useState<ProjectAction | null>(null);
+  const [dialogError, setDialogError] = useState('');
+  const [filePending, setFilePending] = useState(false);
+  const fileBusy = useRef(false);
   const [revision, setRevision] = useState(0);
   const [voxelRevision, setVoxelRevision] = useState(0);
   const [, refreshHistory] = useState(0);
@@ -99,9 +118,11 @@ export function App() {
   const editFrame = useRef(0);
   const editQueue = useRef(new Set<string>());
   const stroke = useRef(new Set<string>());
+  const drawingStroke = useRef(false);
   const lastStroke = useRef<Target | undefined>(undefined);
   const ticket = useRef(0);
   const pendingExport = useRef<{ id: number; filename: string; mime: string } | null>(null);
+  const mcpPrintJobs = useRef(new Map<number, (reply: PrintResult | Error) => void>());
   const { name: _profileName, colorMode: _colorMode, ...geometryProfile } = profile;
   const buildKey = `${generation.current}:${revision}:${JSON.stringify(geometryProfile)}`;
   const backingKey = JSON.stringify([generation.current, voxelRevision, profile.pitch, profile.baseOffset,
@@ -110,13 +131,17 @@ export function App() {
   const documentKey = JSON.stringify([buildKey, name, profile.name, profile.colorMode, swatches]);
   const [savedKey, setSavedKey] = useState(documentKey);
   const markClean = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!markClean.current) return;
     markClean.current = false;
     setSavedKey(documentKey);
   });
   const settings = useRef({ profile, activeLayer, buildKey, backingKey });
   settings.current = { profile, activeLayer, buildKey, backingKey };
+
+  useEffect(() => {
+    void listRecentProjects().then(setRecent, () => setRecent([]));
+  }, []);
 
   function sendMeshes(keys: Iterable<string>, reset = false) {
     const current = settings.current;
@@ -173,6 +198,7 @@ export function App() {
     };
     edit.onerror = () => setStatus('The editing preview worker stopped.');
     printer.onerror = () => {
+      for (const complete of mcpPrintJobs.current.values()) complete(new Error('The print worker stopped.'));
       if (pendingExport.current) setStatus('The export worker stopped.');
       pendingExport.current = null;
       setExporting(false);
@@ -186,6 +212,12 @@ export function App() {
         }
         return;
       }
+      const mcpJob = mcpPrintJobs.current.get(data.ticket);
+      if (mcpJob) {
+        mcpJob(data);
+        return;
+      }
+      if (data.kind !== 'export') return;
       const request = pendingExport.current;
       if (request?.id !== data.ticket) return;
       pendingExport.current = null;
@@ -202,6 +234,7 @@ export function App() {
       editFrame.current = 0;
       edit.terminate();
       printer.terminate();
+      for (const complete of mcpPrintJobs.current.values()) complete(new Error('The print worker stopped.'));
       editWorker.current = null;
       printWorker.current = null;
     };
@@ -226,6 +259,7 @@ export function App() {
     cancelAnimationFrame(editFrame.current);
     editFrame.current = 0;
     editQueue.current.clear();
+    drawingStroke.current = false;
     model.current = new VoxelModel(project.cells, undefined, project.features, paletteEntries(project.palette, project.paletteNames));
     setName(project.name);
     setProfile(project.profile);
@@ -240,6 +274,9 @@ export function App() {
     setFit(value => value + 1);
     setPrintFit(value => value + 1);
     setStatus('');
+    setDialogError('');
+    setHasProject(true);
+    setStage('editor');
     settings.current = { ...settings.current, profile: project.profile, activeLayer: null };
     markClean.current = true;
     sendMeshes(model.current.chunkKeys, true);
@@ -260,12 +297,14 @@ export function App() {
   function applyStroke(phase: 'start' | 'move' | 'finish', target?: Target, alternate = false) {
     const current = model.current;
     if (phase === 'finish') {
+      drawingStroke.current = false;
       if (current.finish()) refreshHistory(value => value + 1);
       lastStroke.current = undefined;
       return;
     }
     if (isSelectionTool(tool) || isFeatureTool(tool) || tool === 'move' || tool === 'cursor') return;
     if (phase === 'start') {
+      drawingStroke.current = true;
       stroke.current.clear();
       lastStroke.current = undefined;
       current.begin();
@@ -356,35 +395,161 @@ export function App() {
     if (chunks.size) patchMeshes(chunks);
     else if (!paletteChanged && current.revision !== before) setRevision(value => value + 1);
   }
-  function newProject() {
-    replaceProject({ version: 1, name: 'Untitled', cells: [], profile: { ...DEFAULT_PROFILE }, palette: [...DEFAULT_PALETTE] });
-  }
-  async function saveProject() {
+  function projectSnapshot(): Project {
     const features = model.current.features();
-    const project: Project = { version: 1, name, profile, cells: model.current.cells(),
-      palette: swatches.map(entry => entry.color), paletteNames: Object.fromEntries(swatches.map(entry => [entry.color, entry.name])),
+    const palette = model.current.palette;
+    return { version: 1, name, profile, cells: model.current.cells(),
+      palette: palette.map(entry => entry.color), paletteNames: Object.fromEntries(palette.map(entry => [entry.color, entry.name])),
       ...(features.length && { features }) };
-    const key = documentKey;
-    try {
-      if (await saveBytes(writeProject(project), `${safeName(name)}.edigraph`, 'application/json')) {
-        setSavedKey(key);
-        setStatus('Project saved');
-      }
-    } catch (error) { setStatus(error instanceof Error ? error.message : String(error)); }
   }
-  async function loadProject() {
-    if (!isTauri()) { fileInput.current?.click(); return; }
+  async function projectFileOperation<T>(operation: () => Promise<T>, fallback: string, inDialog: boolean) {
+    if (fileBusy.current) return;
+    fileBusy.current = true;
+    setFilePending(true);
+    if (inDialog) setDialogError('');
     try {
-      const text = await openNativeProject();
-      if (text !== null) replaceProject(readProject(text));
-    } catch (error) { setStatus(error instanceof Error ? error.message : 'Could not open the project.'); }
+      return await operation();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : typeof error === 'string' ? error : fallback;
+      if (inDialog) setDialogError(message);
+      else setStatus(message);
+    } finally {
+      fileBusy.current = false;
+      setFilePending(false);
+    }
+  }
+  async function recordProject(path: string, project: Project, text: string) {
+    try {
+      const filename = path.split(/[\\/]/).at(-1) || path;
+      const entry = { id: path, name: project.name || 'Untitled', filename, thumbnail: projectThumbnail(project.cells) };
+      setRecent(await rememberRecentProject(entry, text));
+    } catch { /* A project can still be opened or saved when recent history is unavailable. */ }
+  }
+  async function saveProject(inDialog = false) {
+    return projectFileOperation(async () => {
+      const project = projectSnapshot();
+      const bytes = writeProject(project);
+      const path = await saveBytes(bytes, `${safeName(name)}.edigraph`, 'application/json');
+      if (path === null) return false;
+      setSavedKey(documentKey);
+      setStatus('Project saved');
+      await recordProject(path, project, new TextDecoder().decode(bytes));
+      return true;
+    }, 'Could not save the project.', inDialog);
+  }
+  function continueWelcome() {
+    completeWelcome();
+    setStage('picker');
+  }
+  function performProjectAction(action: ProjectAction) {
+    setProjectAction(null);
+    setDialogError('');
+    if (action === 'new') setStage('picker');
+    else void browseProject();
+  }
+  function requestProjectAction(action: ProjectAction) {
+    if (fileBusy.current) return;
+    if (savedKey === documentKey) performProjectAction(action);
+    else {
+      setDialogError('');
+      setProjectAction(action);
+    }
+  }
+  async function saveBeforeProjectAction() {
+    if (projectAction && await saveProject(true)) performProjectAction(projectAction);
+  }
+  function runMcpPrint(job: (ticket: number) => PrintJob, signal: AbortSignal): Promise<PrintResult> {
+    return new Promise((resolve, reject) => {
+      const printer = printWorker.current;
+      if (!printer) throw new Error('The print worker is unavailable.');
+      signal.throwIfAborted();
+      const id = ++ticket.current;
+      const abort = () => complete(new Error('The MCP print request timed out.'));
+      function complete(reply: PrintResult | Error) {
+        mcpPrintJobs.current.delete(id);
+        signal.removeEventListener('abort', abort);
+        if (reply instanceof Error) reject(reply);
+        else if (reply.error) reject(new Error(reply.error));
+        else resolve(reply);
+      }
+      mcpPrintJobs.current.set(id, complete);
+      signal.addEventListener('abort', abort, { once: true });
+      try {
+        printer.postMessage(job(id));
+      } catch (error) {
+        complete(error instanceof Error ? error : new Error(String(error)));
+      }
+    });
+  }
+
+  function drawMcpStroke({ tool, points, color = slots[0] }: DrawingStroke) {
+    if (stage !== 'editor' || projectAction || fileBusy.current) throw new Error('Finish choosing or saving a project before editing.');
+    if (drawingStroke.current || selection.pasting) throw new Error('Finish the current edit before applying an MCP stroke.');
+    const current = model.current;
+    if (profile.colorMode === 'indexed' && (tool === 'deposit' || tool === 'paint' || tool === 'fill')
+      && !current.palette.some(entry => entry.color === color)) {
+      throw new Error('Use a color from the project palette in indexed mode.');
+    }
+    const changed = new Set<string>();
+    flushSync(() => {
+      current.begin();
+      for (const point of points) current.apply(tool, point, color).forEach(chunk => changed.add(chunk));
+      if (current.finish()) {
+        selection.clear();
+        refreshHistory(value => value + 1);
+        patchMeshes(changed);
+      }
+    });
+    return changed.size;
+  }
+
+  const mcp = useDesktopMcp({
+    snapshot: () => {
+      if (!hasProject) throw new Error('Open a project before using the current document.');
+      return { project: projectSnapshot(), key: buildKey, documentKey };
+    },
+    markSaved(key) {
+      if (key !== documentKey) return;
+      setSavedKey(key);
+      setStatus('Project saved');
+    },
+    load(project, replaceUnsaved) {
+      if (stage === 'welcome' || projectAction || fileBusy.current) throw new Error('Finish the open dialog before loading a project.');
+      if (drawingStroke.current || selection.pasting) throw new Error('Finish the current edit before opening another project.');
+      if (!replaceUnsaved && savedKey !== documentKey) {
+        throw new Error('Save the current document or set replaceUnsaved to true.');
+      }
+      flushSync(() => replaceProject(project));
+    },
+    draw: drawMcpStroke,
+    print: runMcpPrint,
+  });
+  async function loadProjectFile(path: string, text: string) {
+    const project = readProject(text);
+    await recordProject(path, project, text);
+    replaceProject(project);
+  }
+  async function browseProject() {
+    if (fileBusy.current) return;
+    if (!isTauri()) { fileInput.current?.click(); return; }
+    await projectFileOperation(async () => {
+      const file = await openNativeProject();
+      if (file) await loadProjectFile(file.path, file.text);
+    }, 'Could not open the project.', stage === 'picker');
   }
   async function readFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = '';
-    if (!file) return;
-    try { replaceProject(readProject(await file.text())); }
-    catch (error) { setStatus(error instanceof Error ? error.message : 'Could not open the project.'); }
+    if (!file || stage === 'welcome') return;
+    await projectFileOperation(async () => {
+      await loadProjectFile(file.name, await file.text());
+    }, 'Could not open the project.', stage === 'picker');
+  }
+  async function openRecentProject(entry: RecentProject) {
+    await projectFileOperation(async () => {
+      const text = await readRecentProject(entry.id);
+      await loadProjectFile(entry.id, text);
+    }, 'Could not open the recent project.', true);
   }
   async function loadReference(file: File) {
     const request = ++referenceRequest.current;
@@ -403,7 +568,7 @@ export function App() {
     setReference(undefined);
     setEditingReference(false);
   }
-  function exportFile(options: ExportOptions | ImageFormat) {
+  function exportFile(options: ExportOptions | DesktopImageFormat) {
     if (!bounds || !printWorker.current || pendingExport.current || exporting) return;
     setExporting(true);
     const id = ++ticket.current;
@@ -423,10 +588,17 @@ export function App() {
       features: model.current.features(), options, title: name, ticket: id, palette: swatches };
     printWorker.current.postMessage(request);
   }
+  async function exportPreview(blob: Blob) {
+    const extension = blob.type === 'image/jpeg' ? 'jpg' : 'png';
+    const filename = `${safeName(name)}-3d-preview.${extension}`;
+    const saved = await saveBytes(new Uint8Array(await blob.arrayBuffer()), filename, blob.type);
+    if (saved) setStatus(`Exported ${filename}`);
+    return Boolean(saved);
+  }
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (event.defaultPrevented) return;
+      if (event.defaultPrevented || stage !== 'editor' || projectAction || fileBusy.current) return;
       if (event.target instanceof HTMLElement && (event.target.matches('input,select,textarea') || event.target.isContentEditable)) return;
       const key = event.key.toLowerCase();
       if (event.ctrlKey || event.metaKey) {
@@ -436,7 +608,7 @@ export function App() {
           else undo();
         }
         if (key === 's') { event.preventDefault(); void saveProject(); }
-        if (key === 'o') { event.preventDefault(); void loadProject(); }
+        if (key === 'o') { event.preventDefault(); requestProjectAction('open'); }
         if ((key === 'c' || key === 'x') && selection.count && !selection.pasting) {
           event.preventDefault();
           selection.copy(key === 'x');
@@ -507,7 +679,7 @@ export function App() {
     onLoad={file => void loadReference(file)}
     onAdjust={settings => setReference(value => value && { ...value, ...settings })} onRemove={removeReference} />;
 
-  return <ThemeContext.Provider value={appearance.theme}><main className="app"
+  let editor = <main className="app" inert={filePending && !projectAction}
     onDragOver={event => {
       if (event.defaultPrevented || !event.dataTransfer.types.includes('Files')) return;
       event.preventDefault();
@@ -515,14 +687,14 @@ export function App() {
     }}
     onDrop={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }}>
     <TopBar name={name} onRename={setName} saved={savedKey === documentKey}
-      onNew={newProject} onOpen={() => void loadProject()} onSave={() => void saveProject()}
+      onNew={() => requestProjectAction('new')} onOpen={() => requestProjectAction('open')} onSave={() => void saveProject()}
       canUndo={model.current.canUndo || selection.pasting} canRedo={model.current.canRedo} onUndo={undo} onRedo={redo}
       exportMenu={{
         features: listExportFeatures(Boolean(bounds), profile, model.current.features()), exporting, onExport: exportFile,
+        previewMesh: exact, previewError: printError, onExportPreview: exportPreview,
         inspectImage: () => ({ info: inspectImageMap(model.current.cells()), indexed: profile.colorMode === 'indexed' }),
       }}
-      appearance={appearance} onAppearance={setAppearance} viewControls={viewControls} />
-    <input ref={fileInput} type="file" accept=".edigraph,.json" hidden onChange={readFile} />
+      appearance={appearance} onAppearance={setAppearance} viewControls={viewControls} mcp={mcp} />
     <ToolDock tool={tool} orbitTool={orbitTool} onTool={chooseTool} options={dockOptions} palette={{
       colorMode: profile.colorMode, palette: swatches, slots, onSlot: setSlot, onSwap: swapColors,
       onAddColor: addColor, onEditColor: editColor, onDeleteColor: editColor,
@@ -544,5 +716,26 @@ export function App() {
     <PrintPanel scene={scene} chunks={full} exact={exact} error={printError} fit={printFit}
       onResetCamera={() => setPrintFit(value => value + 1)} onProfile={adjustProfile} />
     <Notice message={status} onDismiss={() => setStatus('')} />
-  </main></ThemeContext.Provider>;
+  </main>;
+  if (!hasProject) editor = <main className="startup-background" />;
+
+  let dialog = null;
+  if (stage === 'welcome') {
+    dialog = <WelcomeDialog appearance={appearance} onAppearance={setAppearance} onContinue={continueWelcome} />;
+  } else if (stage === 'picker' && recent) {
+    let closePicker: (() => void) | undefined;
+    if (hasProject) closePicker = () => setStage('editor');
+    dialog = <ModelPicker recent={recent} busy={filePending} error={dialogError} onChoose={replaceProject}
+      onRecent={entry => void openRecentProject(entry)} onBrowse={() => void browseProject()} onDismiss={closePicker} />;
+  } else if (projectAction) {
+    dialog = <UnsavedProjectDialog name={name} busy={filePending} error={dialogError}
+      onCancel={() => setProjectAction(null)} onDiscard={() => performProjectAction(projectAction)}
+      onSave={() => void saveBeforeProjectAction()} />;
+  }
+
+  return <ThemeContext.Provider value={appearance.theme}>
+    {editor}
+    <input ref={fileInput} type="file" accept=".edigraph,.json" hidden onChange={readFile} />
+    {dialog}
+  </ThemeContext.Provider>;
 }
