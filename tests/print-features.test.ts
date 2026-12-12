@@ -6,6 +6,7 @@ import { buildPrintMesh, type PrintMesh } from '../src/core/print.ts';
 import { write3mfParts } from '../src/exporters/3mf-parts.ts';
 import { write3mf } from '../src/exporters/3mf.ts';
 import { writeStl } from '../src/exporters/stl.ts';
+import { listExportFeatures, prepareExport } from '../src/exporters/export.ts';
 import { column, close, green, red } from './fixtures.ts';
 
 const profile = { ...DEFAULT_PROFILE, baseOffset: 0 };
@@ -45,6 +46,27 @@ test('round and rectangular magnets cut independent blind cavities from the unde
   assert.ok(writeStl(mesh).length > 84);
   assert.ok(write3mf(mesh, 'Features').length > 0);
   assert.ok(write3mfParts(mesh, 'Features').length > 0);
+});
+
+test('selected export geometry can keep one magnet hole while omitting the relief and loop', async () => {
+  const features = [round, rectangle, loop];
+  assert.deepEqual(listExportFeatures(true, profile, features).magnets.map(feature => feature.id), [round.id, rectangle.id]);
+  assert.equal(prepareExport(true, profile, features, { format: 'stl' }).matchesPreview, true);
+  const selected = prepareExport(true, profile, features, {
+    format: '3mf', profile: 'multi-part', features: { voxels: false, magnetIds: [rectangle.id], loopIds: [] },
+  });
+  const mesh = await buildPrintMesh(cells, selected.profile, undefined, selected.includeParts, selected.features, selected.voxels);
+  assert.equal(selected.matchesPreview, false);
+  assert.deepEqual(horizontalFacesAt(mesh, round.x, round.y), [0, profile.baseThickness]);
+  assert.deepEqual(horizontalFacesAt(mesh, rectangle.x, rectangle.y), [rectangle.depth, profile.baseThickness]);
+  assert.deepEqual(horizontalFacesAt(mesh, loop.x, loop.y + 2.8), []);
+  assert.deepEqual(mesh.parts?.map(part => part.color), [0x292631]);
+  const relief = prepareExport(true, profile, features, { format: 'stl', features: { base: false } });
+  assert.deepEqual(relief.features, []);
+  const reliefMesh = await buildPrintMesh(cells, relief.profile, undefined, false, relief.features, relief.voxels);
+  close(reliefMesh.max[2], profile.layer);
+  assert.throws(() => prepareExport(true, profile, features, { format: 'stl', features: { base: false, loopIds: [loop.id] } }), /include the base/i);
+  assert.throws(() => prepareExport(true, profile, features, { format: 'stl', features: { base: false, voxels: false } }), /select the base or voxels/i);
 });
 
 test('the default tree loop has an open through-hole and a frame as thick as the base', async () => {

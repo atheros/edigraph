@@ -163,6 +163,39 @@ label.color-chip { cursor: pointer; overflow: hidden; }
 .export-menu button { display: grid; gap: 2px; width: 100%; padding: 9px 10px; text-align: left; border-radius: calc(var(--pop-radius) - 4px); }
 .export-menu button:hover, .export-menu button:focus-visible { background: var(--pop-hover); }
 .export-menu span { font-size: 12px; color: var(--muted); }
+.export-dialog.popover {
+  position: fixed; inset: 0; width: min(400px, calc(100vw - 32px)); max-height: calc(100dvh - 32px);
+  padding: 18px; font: 14px var(--font-ui); text-transform: none; letter-spacing: normal;
+}
+.export-dialog::backdrop { background: rgb(0 0 0 / 48%); }
+.export-form { display: grid; gap: 16px; }
+.export-form h2 { display: flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 650; }
+.export-form h3 { margin: 0 0 6px; font-size: 13px; font-weight: 650; }
+.export-field { display: grid; grid-template-columns: 56px minmax(0, 1fr); align-items: center; gap: 8px; font-weight: 600; }
+.export-field select {
+  width: 100%; padding: 7px 10px; font-weight: 400;
+  background: var(--pop-bg); border: 1px solid var(--pop-line); border-radius: var(--pop-radius);
+}
+.export-setting-note { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
+.export-features {
+  height: 216px; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable;
+  scrollbar-width: thin; scrollbar-color: var(--muted) transparent;
+  border: 1px solid var(--pop-line); border-radius: var(--pop-radius); padding: 6px 10px;
+}
+.export-feature-group { min-width: 0; margin: 0; padding: 0; border: 0; }
+.export-feature-group + .export-feature-group { margin-top: 6px; border-top: 1px solid var(--pop-line); padding-top: 6px; }
+.export-feature-group legend { padding: 4px 0; }
+.export-feature-heading, .export-feature-group legend { font-weight: 650; }
+.export-feature-items { padding-left: 18px; }
+.export-feature-group label { display: flex; align-items: center; gap: 8px; min-height: 25px; cursor: pointer; }
+.export-feature-group input { accent-color: var(--export-action-bg); }
+.export-feature-group:disabled { color: var(--muted); }
+.export-feature-group:disabled label { cursor: default; }
+.export-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.export-dialog-actions button { padding: 6px 12px; border: 1px solid var(--pop-line); border-radius: var(--pop-radius); }
+.export-dialog-actions button:hover:not(:disabled) { background: var(--pop-hover); }
+.export-dialog-actions button[type="submit"] { background: var(--export-action-bg); color: var(--export-action-ink); }
+.export-dialog-actions button[type="submit"]:hover:not(:disabled) { filter: brightness(.9); }
 .reference-controls { display: flex; align-items: center; flex: none; }
 .reference-popover {
   top: auto; right: auto; bottom: calc(100% + 6px); left: 4px; width: 252px; max-width: calc(100vw - 20px);

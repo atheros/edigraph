@@ -1,6 +1,7 @@
 /* Arcade: a pixel OS. Every panel is a window with a striped title bar, notched pixel borders and bevelled buttons. */
 
 [data-theme="arcade"] {
+  --export-action-bg: var(--cyan); --export-action-ink: var(--on-bright);
   --font-ui: "Space Mono", ui-monospace, monospace;
   --font-mono: "Space Mono", ui-monospace, monospace;
   --font-pixel: "Silkscreen", "Space Mono", monospace;
@@ -195,6 +196,10 @@
   & .color-modes button[aria-pressed="true"], & .settings-menu .segments button[aria-pressed="true"] { background: var(--yellow); color: var(--on-bright); box-shadow: none; }
 
   & .popover { border: 0; box-shadow: var(--notch), var(--pop-shadow); }
+  & .export-dialog h2 { font: 15px var(--font-pixel); }
+  & .export-dialog-actions button[type="submit"] {
+    box-shadow: inset -2px -2px 0 var(--cyan-dark), inset 2px 2px 0 var(--cyan-light);
+  }
   & .settings-menu .segments { background: var(--field); box-shadow: inset 0 0 0 2px var(--border); padding: 2px; }
   & .settings-menu .segments button { flex: 1; padding: 7px 8px; }
   & .theme-option { border: 0; box-shadow: inset 0 0 0 2px var(--border); }

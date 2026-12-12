@@ -1,18 +1,23 @@
 import { strToU8 } from 'fflate';
 import type { PrintMesh } from '../core/print.ts';
 
-export function writeStl(mesh: PrintMesh): Uint8Array<ArrayBuffer> {
+export const STL_UNITS = ['mm', 'in'] as const;
+export type StlUnit = typeof STL_UNITS[number];
+
+export function writeStl(mesh: PrintMesh, units: StlUnit = 'mm'): Uint8Array<ArrayBuffer> {
+  const divisor = units === 'in' ? 25.4 : 1;
+  const unitName = units === 'in' ? 'inches' : 'millimeters';
   const output = new Uint8Array(84 + mesh.triangleCount * 50);
-  output.set(strToU8('Edigraph | coordinates in millimeters'));
+  output.set(strToU8(`Edigraph | coordinates in ${unitName}`));
   const data = new DataView(output.buffer);
   data.setUint32(80, mesh.triangleCount, true);
   for (let t = 0; t < mesh.triangleCount; t++) {
     const a = mesh.indices[t * 3] * 3;
     const b = mesh.indices[t * 3 + 1] * 3;
     const c = mesh.indices[t * 3 + 2] * 3;
-    const x = (index: number) => Math.fround(mesh.positions[index] - mesh.min[0]);
-    const y = (index: number) => Math.fround(mesh.positions[index + 1] - mesh.min[1]);
-    const z = (index: number) => Math.fround(mesh.positions[index + 2] - mesh.min[2]);
+    const x = (index: number) => Math.fround((mesh.positions[index] - mesh.min[0]) / divisor);
+    const y = (index: number) => Math.fround((mesh.positions[index + 1] - mesh.min[1]) / divisor);
+    const z = (index: number) => Math.fround((mesh.positions[index + 2] - mesh.min[2]) / divisor);
     const ux = x(b) - x(a);
     const uy = y(b) - y(a);
     const uz = z(b) - z(a);

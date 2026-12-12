@@ -77,7 +77,7 @@ function readSolid(solid: Manifold) {
 }
 
 export async function buildPrintMesh(cells: readonly Cell[], profile: Profile, wasmUrl?: string, includeParts = false,
-  features: readonly PrintFeature[] = []): Promise<PrintMesh> {
+  features: readonly PrintFeature[] = [], includeVoxels = true): Promise<PrintMesh> {
   if (!cells.length) throw new Error('Draw at least one voxel to export a model.');
   if (features.length && (!profile.baseEnabled || profile.baseThickness <= 0)) {
     throw new Error('Enable the base to print magnet pockets and keychain loops.');
@@ -255,6 +255,7 @@ export async function buildPrintMesh(cells: readonly Cell[], profile: Profile, w
         release(roundedBase);
         release(border);
       }
+      if (!includeVoxels) break;
       const start = baseHeight + z * layer;
       const end = baseHeight + levels[slab + 1] * layer;
       if (section.isEmpty()) throw new Error('The rounding settings remove an entire relief layer.');
@@ -287,7 +288,7 @@ export async function buildPrintMesh(cells: readonly Cell[], profile: Profile, w
 
     // At sharp joins an alternating pair of occupied cells can share only a vertical edge.
     // Rounding can separate that edge, while a sharp mesh would be topologically ambiguous.
-    if (!profile.reliefOuter) {
+    if (includeVoxels && !profile.reliefOuter) {
       for (const { x, y } of cells) {
         for (const dx of [-1, 1]) {
           const h = Math.min(active.get(cellKey(x, y)) ?? 0, active.get(cellKey(x + dx, y + 1)) ?? 0);

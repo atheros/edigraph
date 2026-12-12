@@ -87,9 +87,12 @@ Compile an immutable document and its print profile to a validated, indexed tria
 
 | Export | Contents |
 | --- | --- |
-| Binary STL | Triangle geometry with coordinate values in millimeters. STL has no standard unit or color field. [STL format](https://www.loc.gov/preservation/digital/formats/fdd/fdd000505.shtml) |
-| Color 3MF | The same exterior mesh with explicit millimeter units and solid sRGB color on each exposed triangle. Slicer support for face colors varies. [3MF specifications](https://3mf.io/spec/) · [Slicer compatibility](https://3mf.io/compatibility-matrix/) |
-| PrusaSlicer 3MF | One assembled object with a named watertight volume per color. Each volume can be assigned a filament in PrusaSlicer. This option addresses PrusaSlicer 2.9.6 dropping standard face colors on re-export. |
+| Binary STL | Triangle geometry with coordinates written in millimeters or converted to inches. Set the same unit on import. [STL format](https://www.loc.gov/preservation/digital/formats/fdd/fdd000505.shtml) |
+| Basic 3MF | An exterior mesh with explicit millimeter units and solid sRGB color on each exposed triangle. Slicer support for face colors varies. [3MF specifications](https://3mf.io/spec/) · [Slicer compatibility](https://3mf.io/compatibility-matrix/) |
+| Multi Part 3MF | One assembled object with a named watertight volume per color for manual filament assignment in slicers such as PrusaSlicer. |
+| Multi Extruder 3MF | An assembly with filament colors assigned to its parts for import in slicers such as OrcaSlicer. |
+
+The Export menu opens a dialog for 3MF or binary STL. Both dialogs let the user include the base, the voxel relief, and individual magnet holes and keychain loops. All available features start selected. Removing the base excludes its attachments. The 3MF dialog selects a profile, and the STL dialog selects the coordinate units.
 
 ## Real-time 3D previews
 

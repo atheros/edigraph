@@ -1,6 +1,7 @@
 /* Darkroom: a focused pro tool with a 64px icon rail, an edge-to-edge viewport and an aqua accent. */
 
 [data-theme="darkroom"] {
+  --export-action-bg: var(--accent); --export-action-ink: var(--on-accent);
   --font-ui: "Inter Variable", "Inter", "Segoe UI", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
   --top-h: 52px;

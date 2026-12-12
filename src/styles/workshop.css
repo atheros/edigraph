@@ -1,6 +1,7 @@
 /* Workshop: a blueprint spec sheet. Ruled cells with no gaps, numbered mono headings, inverted selections and an orange accent. */
 
 [data-theme="workshop"] {
+  --export-action-bg: var(--inv-bg); --export-action-ink: var(--inv-ink);
   --font-ui: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, monospace;
   --top-h: 48px;
@@ -61,7 +62,7 @@
   }
   & .export-button:hover:not(:disabled) { background: #ff6a26; }
   & .export-button kbd { display: none; }
-  & .export-control .popover { top: 100%; margin-top: -1px; }
+  & .export-control .export-menu { top: 100%; margin-top: -1px; }
 
   /* Section headers: "01 — TOOLS" */
   & .panel-header {

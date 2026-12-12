@@ -9,7 +9,7 @@ import {
 import { isSelectionTool } from './core/selection.ts';
 import { isFeatureTool } from './core/features.ts';
 import type { DisplayMesh } from './core/edit-mesh.ts';
-import type { ModelFormat } from './exporters/types.ts';
+import { listExportFeatures, type ExportOptions } from './exporters/export.ts';
 import type { BackingOutline, PrintMesh } from './core/print.ts';
 import { openNativeProject, saveBytes } from './files.ts';
 import { PrintPanel } from './panels/PrintPanel.tsx';
@@ -400,16 +400,16 @@ export function App() {
     setReference(undefined);
     setMovingReference(false);
   }
-  function exportFile(format: ModelFormat) {
+  function exportFile(options: ExportOptions) {
     if (!bounds || !printWorker.current || exporting) return;
     setExporting(true);
     const id = ++ticket.current;
+    const { format } = options;
     let suffix = `.${format}`;
-    if (format === '3mf-orca') suffix = '-orca.3mf';
-    else if (format === '3mf-parts') suffix = '-parts.3mf';
+    if (format === '3mf' && options.profile && options.profile !== 'basic') suffix = `-${options.profile}.3mf`;
     pendingExport.current = { id, filename: `${safeName(name)}${suffix}`, mime: format === 'stl' ? 'model/stl' : 'model/3mf' };
     const request: PrintRequest = { kind: 'export', key: buildKey, cells: model.current.cells(), profile,
-      features: model.current.features(), format, title: name, ticket: id, palette: swatches };
+      features: model.current.features(), options, title: name, ticket: id, palette: swatches };
     printWorker.current.postMessage(request);
   }
 
@@ -506,7 +506,7 @@ export function App() {
     <TopBar name={name} onRename={setName} saved={savedKey === documentKey}
       onNew={newProject} onOpen={() => void loadProject()} onSave={() => void saveProject()}
       canUndo={model.current.canUndo || selection.pasting} canRedo={model.current.canRedo} onUndo={undo} onRedo={redo}
-      canExport={Boolean(bounds)} exporting={exporting} onExport={exportFile}
+      exportFeatures={listExportFeatures(Boolean(bounds), profile, model.current.features())} exporting={exporting} onExport={exportFile}
       appearance={appearance} onAppearance={setAppearance} viewControls={viewControls} />
     <input ref={fileInput} type="file" accept=".edigraph,.json" hidden onChange={readFile} />
     <ToolDock tool={tool} orbitTool={orbitTool} onTool={chooseTool} options={dockOptions} palette={{
