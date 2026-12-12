@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { IconArrowBackUp, IconArrowForwardUp, IconCube, IconDeviceFloppy, IconFilePlus, IconFolderOpen } from '@tabler/icons-react';
+import { IconArrowBackUp, IconArrowForwardUp, IconDeviceFloppy, IconFilePlus, IconFolderOpen } from '@tabler/icons-react';
 import { IconButton } from '../components/IconButton.tsx';
 import type { Appearance } from '../appearance.ts';
 import { useTheme } from '../ThemeContext.ts';
@@ -28,7 +28,7 @@ export function TopBar(props: {
 
   return <header className="topbar">
     <div className="topbar-start">
-      <div className="identity"><span className="app-icon"><IconCube size={17} stroke={2} /></span><span className="brand">Edigraph</span></div>
+      <div className="identity"><img className="app-icon" src="/edigraph.svg" alt="" /><span className="brand">Edigraph</span></div>
       <div className="document">
         <span className="crumb-separator" aria-hidden="true">/</span>
         <input className="project-name" aria-label="Project name" value={props.name} size={Math.max(8, props.name.length + 1)}

@@ -3,13 +3,14 @@ import {
   AmbientLight, Box3, BufferAttribute, BufferGeometry, Color as ThreeColor,
   DirectionalLight, DoubleSide, EdgesGeometry, Group, LineBasicMaterial, LineSegments,
   Mesh, MeshBasicMaterial, MeshStandardMaterial, OrthographicCamera, Plane, PlaneGeometry, Raycaster, Scene,
-  ShaderMaterial, SRGBColorSpace, Texture, Vector2, Vector3, WebGLRenderer, BoxGeometry,
+  ShaderMaterial, SRGBColorSpace, Vector2, Vector3, WebGLRenderer, BoxGeometry,
 } from 'three';
 import { CHUNK_SIZE, height, type Bounds, type Point, type Profile, type Tool, type VoxelModel } from './core/model.ts';
 import { isSelectionTool, type SelectionOverlay } from './core/selection.ts';
 import type { DisplayMesh } from './core/edit-mesh.ts';
 import type { BackingOutline, PrintMesh } from './core/print.ts';
-import type { ReferenceImage } from './referenceImage.ts';
+import type { ReferenceImage, ReferenceImageRect } from './referenceImage.ts';
+import { ReferenceImageDisplay } from './ReferenceImageDisplay.ts';
 import { SelectionDisplay } from './SelectionDisplay.ts';
 import { FeatureDisplay } from './FeatureDisplay.ts';
 import { featureOutlines, isFeatureTool, type Position, type PrintFeature } from './core/features.ts';
@@ -49,8 +50,8 @@ type ViewportProps = {
   featureEditing?: FeatureEditing;
   backing?: BackingOutline;
   reference?: ReferenceImage;
-  movingReference?: boolean;
-  onReferenceMove?: (x: number, y: number) => void;
+  editingReference?: boolean;
+  onReferenceTransform?: (rect: Partial<ReferenceImageRect>) => void;
   onHover?: (target?: Target) => void;
   onZoom?: (zoom: number) => void;
 };
@@ -161,13 +162,9 @@ export function Viewport(props: ViewportProps) {
     const grid = new Mesh(new PlaneGeometry(2, 2), gridMaterial());
     grid.visible = false;
     scene.add(grid);
-    const reference = props.kind === 'workspace' ? new Mesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({
-      side: DoubleSide, transparent: true, depthWrite: false,
-    })) : undefined;
-    if (reference) {
-      reference.visible = false;
-      scene.add(reference);
-    }
+    const referenceDisplay = props.kind === 'workspace' ? new ReferenceImageDisplay(element) : undefined;
+    const reference = referenceDisplay?.mesh;
+    if (reference) scene.add(reference);
     const unit = new BoxGeometry(1, 1, 1);
     const hover = new LineSegments(new EdgesGeometry(unit), new LineBasicMaterial({
       color: '#7137f0', transparent: true, depthTest: false, depthWrite: false,
@@ -195,6 +192,7 @@ export function Viewport(props: ViewportProps) {
     let lastFeatures: FeatureEditing | undefined;
     let lastFeatureAppearance = '';
     let lastTool: Tool | undefined;
+    let editingReference = false;
     let mode: CameraMode = props.mode;
     let appearance = '';
     let colors = readTokens(element);
@@ -209,13 +207,17 @@ export function Viewport(props: ViewportProps) {
     let disposed = false;
     type PointerDrag = { id: number; x: number; y: number; alt: boolean };
     type SelectionDrag = { kind: 'selection'; start: Point; world: Vector3; pitch: number };
-    type ReferenceDrag = { kind: 'reference'; image: HTMLImageElement; offsetX: number; offsetY: number };
+    type ReferenceCorner = NonNullable<ReturnType<ReferenceImageDisplay['cornerAt']>>;
+    type ReferenceDrag =
+      | { kind: 'reference-move'; guide: ReferenceImage; offsetX: number; offsetY: number }
+      | { kind: 'reference-resize'; guide: ReferenceImage; corner: ReferenceCorner };
     type FeatureDrag = { kind: 'feature'; feature: PrintFeature; start: Position; moved: boolean };
     let drag: (PointerDrag & ({ kind: 'draw' | 'pan' | 'orbit' } | SelectionDrag | ReferenceDrag | FeatureDrag)) | undefined;
 
     const invalidate = () => {
       if (!frame && !disposed) frame = requestAnimationFrame(() => {
         frame = 0;
+        referenceDisplay?.projectHandles(camera, width, viewHeight);
         renderer.render(scene, camera);
       });
     };
@@ -320,30 +322,6 @@ export function Viewport(props: ViewportProps) {
       canvasMeshes.set(id, { mesh, data });
     }
 
-    function syncReference({ reference: next, activeLayer, bounds, profile }: ViewportProps) {
-      if (!reference) return;
-      const { material } = reference;
-      if (material.map?.image !== next?.image) {
-        material.map?.dispose();
-        material.map = null;
-        if (next) {
-          material.map = new Texture(next.image);
-          material.map.colorSpace = SRGBColorSpace;
-          material.map.needsUpdate = true;
-        }
-        material.needsUpdate = true;
-      }
-      reference.visible = Boolean(next);
-      if (!next) return;
-      const layers = Math.min(bounds?.height ?? 0, activeLayer ?? Infinity);
-      const above = next.placement === 'above' && layers > 0;
-      const z = above ? layers * profile.layer + 0.01 : -0.025;
-      reference.position.set(next.x, next.y, z);
-      reference.scale.set(next.width * next.scale / 100, next.height * next.scale / 100, 1);
-      reference.renderOrder = above ? 1 : -1;
-      material.opacity = next.opacity / 100;
-    }
-
     function sync() {
       const next = latest.current;
       if (next.exact !== lastExact || next.chunks !== lastChunks) {
@@ -376,11 +354,18 @@ export function Viewport(props: ViewportProps) {
       }
       lastFeatures = nextFeatures;
       featureDisplay?.syncBacking(nextFeatures && next.backing, next.profile.baseColor);
-      if (!nextFeatures) canvas.style.cursor = '';
+      if ((!nextFeatures && !editingReference) || (editingReference && !next.editingReference)) canvas.style.cursor = '';
       if (isFeatureTool(next.tool)) hover.visible = false;
       if (next.tool === 'cursor' && lastTool !== 'cursor') showTarget();
       lastTool = next.tool;
-      syncReference(next);
+      if (next.editingReference && !editingReference) showTarget();
+      editingReference = Boolean(next.editingReference);
+      if (referenceDisplay) {
+        const layers = Math.min(next.bounds?.height ?? 0, next.activeLayer ?? Infinity);
+        const above = next.reference?.placement === 'above' && layers > 0;
+        const z = above ? layers * next.profile.layer + 0.01 : -0.025;
+        referenceDisplay.sync(next.reference, z, above, editingReference, colors.hover);
+      }
       if (next.mode !== mode) {
         mode = next.mode;
         yaw = -0.98;
@@ -430,12 +415,34 @@ export function Viewport(props: ViewportProps) {
       });
     }
 
-    function moveReference(event: PointerEvent, active: ReferenceDrag) {
+    function transformReference(event: PointerEvent, active: PointerDrag & ReferenceDrag) {
       const current = latest.current;
-      if (!current.movingReference || current.reference?.image !== active.image) return;
-      if (pointRay(event).intersectPlane(dragPlane, dragHit)) {
-        current.onReferenceMove?.(dragHit.x + active.offsetX, dragHit.y + active.offsetY);
+      if (!current.editingReference || current.reference?.image !== active.guide.image) return;
+      if (active.kind === 'reference-move') {
+        if (pointRay(event).intersectPlane(dragPlane, dragHit)) {
+          current.onReferenceTransform?.({ x: dragHit.x + active.offsetX, y: dragHit.y + active.offsetY });
+        }
+        return;
       }
+
+      const { guide, corner } = active;
+      const dx = event.clientX - active.x;
+      const dy = event.clientY - active.y;
+      // Project the drag along the screen diagonal so resizing works at any camera angle.
+      const change = (dx * corner.dx + dy * corner.dy) / (corner.length * corner.length);
+      const factor = Math.max(Math.min(1, 12 / corner.length), 1 + change);
+      const width = guide.width * factor;
+      const height = guide.height * factor;
+      current.onReferenceTransform?.({
+        x: guide.x + corner.x * (width - guide.width) / 2,
+        y: guide.y + corner.y * (height - guide.height) / 2,
+        width, height,
+      });
+    }
+
+    function referenceCorner(event: PointerEvent) {
+      const rect = canvas.getBoundingClientRect();
+      return referenceDisplay?.cornerAt(event.clientX - rect.left, event.clientY - rect.top);
     }
 
     function pick(event: PointerEvent): Target | undefined {
@@ -499,12 +506,18 @@ export function Viewport(props: ViewportProps) {
       event.preventDefault();
       const gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, alt: event.button === 2 };
       const guide = latest.current.reference;
-      if (action === 'draw' && guide && reference?.visible && latest.current.movingReference) {
+      if (action === 'draw' && guide && reference?.visible && editingReference) {
         if (event.button !== 0) return;
-        dragPlane.constant = -reference.position.z;
-        if (!pointRay(event).intersectPlane(dragPlane, dragHit)) return;
+        const corner = referenceCorner(event);
+        if (corner) {
+          drag = { ...gesture, kind: 'reference-resize', guide, corner };
+          canvas.style.cursor = corner.cursor;
+        } else {
+          dragPlane.constant = -reference.position.z;
+          if (!pointRay(event).intersectPlane(dragPlane, dragHit)) return;
+          drag = { ...gesture, kind: 'reference-move', guide, offsetX: guide.x - dragHit.x, offsetY: guide.y - dragHit.y };
+        }
         canvas.setPointerCapture(event.pointerId);
-        drag = { ...gesture, kind: 'reference', image: guide.image, offsetX: guide.x - dragHit.x, offsetY: guide.y - dragHit.y };
         showTarget();
         return;
       }
@@ -562,19 +575,21 @@ export function Viewport(props: ViewportProps) {
         syncCamera();
       } else if (drag?.kind === 'selection') {
         latest.current.onSelectionStroke?.('move', selectionPoint(event, drag));
-      } else if (drag?.kind === 'reference') {
-        moveReference(event, drag);
+      } else if (drag?.kind === 'reference-move' || drag?.kind === 'reference-resize') {
+        transformReference(event, drag);
       } else if (drag?.kind === 'feature') {
         dragFeature(event, drag);
+      } else if (editingReference && !drag) {
+        const navigating = event.shiftKey || (mode === '3d' && event.altKey);
+        canvas.style.cursor = navigating ? '' : referenceCorner(event)?.cursor ?? '';
+        showTarget();
       } else if (isFeatureTool(latest.current.tool)) {
         const editing = latest.current.featureEditing;
-        if (editing && !editing.placing && !latest.current.movingReference && !latest.current.orbitTool) {
+        if (editing && !editing.placing && !latest.current.orbitTool) {
           const point = featurePoint(event);
           if (point && featureDisplay?.pick(point)) { canvas.style.cursor = 'move'; return; }
         }
         canvas.style.cursor = '';
-        showTarget();
-      } else if (latest.current.movingReference && !drag) {
         showTarget();
       } else if (latest.current.kind === 'workspace' && latest.current.tool !== 'cursor') {
         const target = pick(event);
@@ -590,7 +605,10 @@ export function Viewport(props: ViewportProps) {
         if (event.type === 'pointerup') latest.current.onSelectionStroke?.('finish', selectionPoint(event, drag));
         else latest.current.onSelectionStroke?.('cancel');
       }
-      if (drag.kind === 'reference' && event.type === 'pointerup') moveReference(event, drag);
+      if (drag.kind === 'reference-move' || drag.kind === 'reference-resize') {
+        if (event.type === 'pointerup') transformReference(event, drag);
+        canvas.style.cursor = '';
+      }
       if (drag.kind === 'feature') {
         if (event.type === 'pointerup') dragFeature(event, drag, true);
         else latest.current.featureEditing?.onDrag('cancel', drag.feature);
@@ -601,6 +619,7 @@ export function Viewport(props: ViewportProps) {
 
     function wheel(event: WheelEvent) {
       event.preventDefault();
+      if (drag?.kind === 'reference-resize') return;
       span = Math.min(1e7, Math.max(0.7, span * Math.exp(Math.max(-120, Math.min(120, event.deltaY)) * 0.003)));
       latest.current.onZoom?.(Math.round(fittedSpan / span * 100));
       syncCamera();
@@ -635,11 +654,7 @@ export function Viewport(props: ViewportProps) {
       grid.material.dispose();
       hover.geometry.dispose();
       hover.material.dispose();
-      if (reference) {
-        reference.geometry.dispose();
-        reference.material.map?.dispose();
-        reference.material.dispose();
-      }
+      referenceDisplay?.dispose();
       selection?.dispose();
       featureDisplay?.dispose();
       material.dispose();

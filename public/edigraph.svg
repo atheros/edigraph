@@ -1,5 +1,34 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect x="2" y="2" width="60" height="60" rx="14" fill="#632bd9"/>
-  <path d="M32 14 49 24v19L32 52 15 43V24zm-17 10 17 10 17-10M32 34v18"
-        fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-labelledby="title description">
+  <title id="title">Edigraph relief app icon</title>
+  <desc id="description">Four voxel columns on a two-by-two footprint. The far corner is four units tall, the left corner three, the right corner two, and the near corner one.</desc>
+  <defs>
+    <linearGradient id="tile" x1="0" x2="1" y1="0" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#194C73"/>
+      <stop offset="1" stop-color="#102A45"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="8" y="8" width="240" height="240" rx="53" fill="url(#tile)"/>
+
+  <g stroke="#112D49" stroke-width="3.5" stroke-linejoin="round">
+    <!-- Far, height 4 -->
+    <path d="M88 56 128 78 128 170 88 148Z" fill="#72CBE2"/>
+    <path d="M128 78 168 56 168 148 128 170Z" fill="#3484A8"/>
+    <path d="M128 34 168 56 128 78 88 56Z" fill="#E6FBFF"/>
+
+    <!-- Left, height 3 -->
+    <path d="M48 101 88 123 88 192 48 170Z" fill="#72CBE2"/>
+    <path d="M88 123 128 101 128 170 88 192Z" fill="#3484A8"/>
+    <path d="M88 79 128 101 88 123 48 101Z" fill="#BCF0FA"/>
+
+    <!-- Right, height 2 -->
+    <path d="M128 124 168 146 168 192 128 170Z" fill="#72CBE2"/>
+    <path d="M168 146 208 124 208 170 168 192Z" fill="#3484A8"/>
+    <path d="M168 102 208 124 168 146 128 124Z" fill="#BCF0FA"/>
+
+    <!-- Near, height 1 -->
+    <path d="M88 169 128 191 128 214 88 192Z" fill="#72CBE2"/>
+    <path d="M128 191 168 169 168 192 128 214Z" fill="#3484A8"/>
+    <path d="M128 147 168 169 128 191 88 169Z" fill="#BCF0FA"/>
+  </g>
 </svg>

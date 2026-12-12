@@ -37,7 +37,6 @@
   & .topbar { gap: 12px; padding: 0 12px 0 14px; background: var(--panel); border-bottom: 1px solid var(--line); }
   & .topbar-start { flex: 1 1 0; gap: 12px; }
   & .identity { gap: 8px; color: var(--muted); }
-  & .app-icon { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 8px; background: var(--accent); color: var(--on-accent); }
   & .brand { margin-left: 4px; }
   & .document { gap: 8px; }
   & .crumb-separator { color: var(--muted); }

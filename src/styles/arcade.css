@@ -58,7 +58,6 @@
     margin: 0 -17px; gap: 12px; padding: 0 14px; background: var(--title); border-bottom: 3px solid var(--border);
   }
   & .topbar-start, & .identity, & .document { gap: 12px; }
-  & .app-icon { width: 28px; height: 28px; display: grid; place-items: center; background: var(--cyan); color: var(--on-bright); box-shadow: var(--outline); }
   & .brand { font: 16px var(--font-pixel); letter-spacing: .06em; text-transform: uppercase; }
   & .crumb-separator { color: var(--muted); }
   & .project-name { text-transform: uppercase; color: var(--ink); padding: 4px 0; }

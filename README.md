@@ -3,6 +3,12 @@
 Edigraph is a voxel editor for 3D-printable reliefs.
 Stack voxels to build raised details, like lettering on a flat-backed fridge magnet.
 
+![The Edigraph Darkroom, Workshop, and Arcade themes showing the same alpine relief in the editor and print preview](docs/screenshots/edigraph-promo.png)
+
+Full-size screenshots · [Darkroom](docs/screenshots/darkroom.png) · [Workshop](docs/screenshots/workshop.png) · [Arcade](docs/screenshots/arcade.png)
+
+With Node.js 24 or later, run `npm ci` once and then use `npm run screenshots` to refresh all three screenshots and the banner in `docs/screenshots/`. The script starts Vite and uses Chromium installed by Playwright, Chrome, or Edge. If you need a browser, run `npx playwright install chromium` once.
+
 ## Export image maps
 
 Choose **Color map** or **Height map** from the Export menu. Both maps use the same top-down bounds and one pixel per voxel column. Color maps store the top voxel’s color and use transparency for empty pixels. Height maps store the number of voxels in each column, with zero for empty pixels.

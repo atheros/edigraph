@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Edigraph theme gallery</title>
+<style>
+@font-face {
+  font-family: Inter;
+  src: url("inter.woff2") format("woff2");
+  font-weight: 100 900;
+}
+* { box-sizing: border-box; }
+html, body { width: 1728px; height: 944px; margin: 0; overflow: hidden; }
+body {
+  padding: 46px 56px 52px;
+  color: #f7f3ff;
+  font-family: Inter, sans-serif;
+  background:
+    radial-gradient(ellipse at 12% 66%, #362452 0%, transparent 57%),
+    radial-gradient(ellipse at 96% 2%, #29224a 0%, transparent 48%),
+    linear-gradient(139deg, #1d1730, #151226 54%, #211931);
+}
+body::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, #d6befc 1px, transparent 1px),
+    linear-gradient(to bottom, #d6befc 1px, transparent 1px);
+  opacity: .09;
+  background-size: 32px 32px;
+  mask-image: radial-gradient(ellipse at 55% 40%, black, transparent 86%);
+}
+header, .gallery { position: relative; }
+.brand { display: flex; align-items: center; gap: 20px; }
+.brand img { width: 66px; height: 66px; }
+h1 { margin: 0; font-size: 75px; letter-spacing: -.062em; line-height: 1.04; font-weight: 770; }
+header p { margin: 9px 0 0 3px; font-size: 26px; letter-spacing: -.018em; color: #d7cced; }
+.gallery { display: grid; grid-template-columns: 1098px 490px; gap: 28px; margin-top: 37px; }
+figure { margin: 0; min-width: 0; }
+.gallery-rail { display: grid; gap: 14px; align-content: space-between; }
+figcaption {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0 0 9px 2px;
+  height: 23px;
+  color: #efe7fc;
+  font-weight: 650;
+  font-size: 19px;
+  letter-spacing: -.01em;
+}
+figcaption::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--swatch);
+}
+.darkroom { --swatch: #2dd4cf; }
+.workshop { --swatch: #ff6d33; }
+.arcade { --swatch: #ff62b3; }
+figure img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1520 / 920;
+  border-radius: 11px;
+  outline: 1px solid #d5bdff40;
+  outline-offset: -1px;
+  box-shadow: 0 14px 28px #08061278;
+}
+</style></head>
+<body>
+  <header>
+    <div class="brand"><img alt="" src="edigraph.svg"><h1>Edigraph</h1></div>
+    <p>Voxel reliefs for 3D printing</p>
+  </header>
+  <section class="gallery" aria-label="Edigraph themes">
+    <figure class="darkroom">
+      <figcaption>Darkroom</figcaption><img src="darkroom.png" alt="Darkroom showing the Alpine sunset relief in the 3D editor">
+    </figure>
+    <div class="gallery-rail">
+      <figure class="workshop">
+        <figcaption>Workshop</figcaption><img src="workshop.png" alt="Workshop showing the same relief from above">
+      </figure>
+      <figure class="arcade">
+        <figcaption>Arcade</figcaption><img src="arcade.png" alt="Arcade showing the relief in isometric view">
+      </figure>
+    </div>
+  </section>
+</body></html>

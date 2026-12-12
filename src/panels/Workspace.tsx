@@ -7,7 +7,7 @@ import { isFeatureTool } from '../core/features.ts';
 import type { DisplayMesh } from '../core/edit-mesh.ts';
 import type { BackingOutline } from '../core/print.ts';
 import { isSelectionTool, type SelectionOverlay } from '../core/selection.ts';
-import type { ReferenceImage } from '../referenceImage.ts';
+import type { ReferenceImage, ReferenceImageRect } from '../referenceImage.ts';
 import { useTheme } from '../ThemeContext.ts';
 import { Viewport, type CameraMode, type FeatureEditing, type SceneProps, type SelectionStrokeHandler, type StrokeHandler, type Target } from '../Viewport.tsx';
 import { hexLabel } from './Palette.tsx';
@@ -59,14 +59,15 @@ function ArcadeHint({ orbit }: { orbit: boolean }) {
 
 export function Workspace({ scene, name, full, sliced, mode, activeLayer, grid, onGrid, orbitTool, onOrbitTool,
   fit, onFit, onStroke, onSelectionStroke, selection, selectionOptions, selectionActions, featureEditing, featurePanel, backing,
-  reference, movingReference, onReferenceMove, onLoadReference, referenceControls, tool, slots, viewControls }: {
+  reference, editingReference, onReferenceTransform, onLoadReference, referenceControls, tool, slots, viewControls }: {
   scene: SceneProps; name: string; full: Map<string, DisplayMesh>; sliced: Map<string, DisplayMesh>;
   mode: CameraMode; activeLayer: number | null; grid: boolean; onGrid: () => void;
   orbitTool: boolean; onOrbitTool: () => void; fit: number; onFit: () => void; onStroke: StrokeHandler;
   onSelectionStroke: SelectionStrokeHandler; selection: SelectionOverlay; selectionOptions: ReactNode; selectionActions: ReactNode;
   featureEditing?: FeatureEditing; featurePanel: ReactNode;
   backing?: BackingOutline;
-  reference?: ReferenceImage; movingReference: boolean; onReferenceMove: (x: number, y: number) => void; referenceControls: ReactNode;
+  reference?: ReferenceImage; editingReference: boolean; referenceControls: ReactNode;
+  onReferenceTransform: (rect: Partial<ReferenceImageRect>) => void;
   onLoadReference: (file: File) => void;
   tool: Tool; slots: [Color, Color]; viewControls: ReactNode;
 }) {
@@ -79,7 +80,7 @@ export function Workspace({ scene, name, full, sliced, mode, activeLayer, grid, 
   let dropHint = null;
   if (dropping) {
     panelClass += ' reference-drop-active';
-    dropHint = <div className="reference-move-hint" role="status">Drop to load a reference image</div>;
+    dropHint = <div className="reference-drop-hint" role="status">Drop to load a reference image</div>;
   }
 
   let chunks = full;
@@ -89,9 +90,14 @@ export function Workspace({ scene, name, full, sliced, mode, activeLayer, grid, 
   if (tool === 'move' && selection.spans.length) stageClass += ' move-active';
   if (orbitTool) stageClass += ' orbit-active';
   let referenceHint = null;
-  if (movingReference) {
+  if (editingReference && reference) {
     stageClass += ' move-active';
-    referenceHint = <div className="reference-move-hint" role="status">Drag to move the reference image. Press Esc to finish.</div>;
+    const width = Number((reference.width / scene.profile.pitch).toFixed(2));
+    const height = Number((reference.height / scene.profile.pitch).toFixed(2));
+    referenceHint = <div className="reference-edit-bar">
+      <span role="status">Drag the corners to resize or drag to move. Press Esc to finish.</span>
+      <span className="reference-size">{width} × {height} grid cells</span>
+    </div>;
   }
   let empty = null;
   if (!scene.bounds && !reference && tool === 'deposit') empty = <div className="empty-workspace">Click the canvas to deposit your first voxel.</div>;
@@ -116,9 +122,9 @@ export function Workspace({ scene, name, full, sliced, mode, activeLayer, grid, 
   if (theme === 'darkroom') {
     stageOverlay = <div className="stage-actions">{orbitButton}</div>;
     footerOrbit = null;
-    overlayHint = <DarkroomHint orbit={mode === '3d'} tool={tool} />;
+    if (!editingReference) overlayHint = <DarkroomHint orbit={mode === '3d'} tool={tool} />;
   }
-  if (theme === 'workshop') footerExtras = <StatusCells tool={tool} slots={slots} />;
+  if (theme === 'workshop' && !editingReference) footerExtras = <StatusCells tool={tool} slots={slots} />;
 
   return <Panel className={panelClass} title={`Viewport — ${name}`}
     onDragOver={event => {
@@ -139,14 +145,15 @@ export function Workspace({ scene, name, full, sliced, mode, activeLayer, grid, 
     }}>
     {toolbar}
     <div className="workspace-selection">{selectionOptions}{selectionActions}{featurePanel}</div>
+    {referenceHint}
     <div className={stageClass}>
       <Viewport {...scene} kind="workspace" chunks={chunks} mode={mode} activeLayer={activeLayer} grid={grid} fit={fit}
         orbitTool={orbitTool} onStroke={onStroke} onSelectionStroke={onSelectionStroke} selection={selection}
         featureEditing={featureEditing} backing={backing}
-        reference={reference} movingReference={movingReference} onReferenceMove={onReferenceMove}
+        reference={reference} editingReference={editingReference} onReferenceTransform={onReferenceTransform}
         onHover={setHover} onZoom={setZoom} />
       {empty}
-      {dropHint ?? referenceHint}
+      {dropHint}
       <CursorChip hover={hover} color={hoverColor} />
       {stageOverlay}
       {overlayHint}

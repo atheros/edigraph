@@ -1,18 +1,20 @@
 import type { Bounds } from './core/model.ts';
 
 export type ReferenceImageSettings = {
-  scale: number;
   opacity: number;
   placement: 'above' | 'base';
 };
 
-export type ReferenceImage = ReferenceImageSettings & {
-  image: HTMLImageElement;
-  name: string;
+export type ReferenceImageRect = {
   x: number;
   y: number;
   width: number;
   height: number;
+};
+
+export type ReferenceImage = ReferenceImageSettings & ReferenceImageRect & {
+  image: HTMLImageElement;
+  name: string;
 };
 
 export async function readReferenceImage(file: File, bounds: Bounds | undefined, pitch: number): Promise<ReferenceImage> {
@@ -35,5 +37,5 @@ export async function readReferenceImage(file: File, bounds: Bounds | undefined,
   }
   const factor = size / Math.max(image.naturalWidth, image.naturalHeight);
   return { image, name: file.name, x, y, width: image.naturalWidth * factor, height: image.naturalHeight * factor,
-    scale: 100, opacity: 55, placement: 'above' };
+    opacity: 55, placement: 'above' };
 }

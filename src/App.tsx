@@ -83,7 +83,7 @@ export function App() {
   const [grid, setGrid] = useState(true);
   const [orbitTool, setOrbitTool] = useState(false);
   const [reference, setReference] = useState<ReferenceImage>();
-  const [movingReference, setMovingReference] = useState(false);
+  const [editingReference, setEditingReference] = useState(false);
   const [fit, setFit] = useState(0);
   const [printFit, setPrintFit] = useState(0);
   const [full, setFull] = useState(emptyMeshes);
@@ -140,7 +140,7 @@ export function App() {
 
   const selection = useVoxelSelection({
     model: model.current, tool,
-    onMove: () => { setTool('move'); setOrbitTool(false); setMovingReference(false); },
+    onMove: () => { setTool('move'); setOrbitTool(false); setEditingReference(false); },
     onEdit: (chunks, placed) => {
       patchMeshes(chunks);
       if (placed && activeLayer !== null) {
@@ -254,7 +254,7 @@ export function App() {
     if (next !== tool) attachments.reset();
     setTool(next);
     setOrbitTool(false);
-    setMovingReference(false);
+    setEditingReference(false);
   }
 
   function applyStroke(phase: 'start' | 'move' | 'finish', target?: Target, alternate = false) {
@@ -392,7 +392,7 @@ export function App() {
       const next = await readReferenceImage(file, bounds, profile.pitch);
       if (request !== referenceRequest.current) return;
       setReference(next);
-      setMovingReference(false);
+      setEditingReference(false);
       setFit(value => value + 1);
     } catch {
       if (request === referenceRequest.current) setStatus(`Could not open reference image “${file.name}”.`);
@@ -401,7 +401,7 @@ export function App() {
   function removeReference() {
     referenceRequest.current++;
     setReference(undefined);
-    setMovingReference(false);
+    setEditingReference(false);
   }
   function exportFile(options: ExportOptions | ImageFormat) {
     if (!bounds || !printWorker.current || pendingExport.current || exporting) return;
@@ -446,8 +446,8 @@ export function App() {
           if (!event.repeat) selection.paste();
         }
       } else if (!event.altKey) {
-        if (key === 'escape' && movingReference) {
-          setMovingReference(false);
+        if (key === 'escape' && editingReference) {
+          setEditingReference(false);
           return;
         }
         if (key === 'escape') {
@@ -492,7 +492,7 @@ export function App() {
     featurePanel = <FeaturePanel tool={tool} features={attachments.features} selected={attachments.selected}
       placing={attachments.placing} available={attachments.available} unavailableHint={attachments.unavailableHint}
       rotationPreview={attachments.rotationPreview}
-      onAdd={() => { setOrbitTool(false); setMovingReference(false); attachments.add(); }}
+      onAdd={() => { setOrbitTool(false); setEditingReference(false); attachments.add(); }}
       onSelect={attachments.select} onChange={attachments.change} onDelete={attachments.remove}
       onCenter={attachments.center} onPreview={attachments.preview} />;
   }
@@ -502,8 +502,8 @@ export function App() {
     else workspaceOptions = options;
   }
   const selectionActions = <SelectionActions selection={selection} moving={tool === 'move' && !orbitTool} onMove={() => chooseTool('move')} />;
-  const referenceControls = <ReferenceImageControls reference={reference} moving={movingReference}
-    onToggleMove={() => { setMovingReference(value => !value); setOrbitTool(false); }}
+  const referenceControls = <ReferenceImageControls reference={reference} editing={editingReference}
+    onToggleEdit={() => { setEditingReference(value => !value); setOrbitTool(false); }}
     onLoad={file => void loadReference(file)}
     onAdjust={settings => setReference(value => value && { ...value, ...settings })} onRemove={removeReference} />;
 
@@ -529,14 +529,17 @@ export function App() {
     }} />
     <Workspace scene={scene} name={name} full={full} sliced={sliced} mode={mode} activeLayer={activeLayer}
       grid={grid} onGrid={() => setGrid(value => !value)} orbitTool={orbitTool}
-      onOrbitTool={() => { setOrbitTool(value => !value); setMovingReference(false); }}
+      onOrbitTool={() => { setOrbitTool(value => !value); setEditingReference(false); }}
       fit={fit} onFit={() => setFit(value => value + 1)} onStroke={applyStroke} onSelectionStroke={selection.onStroke}
       selection={selection.overlay} selectionOptions={workspaceOptions} selectionActions={selectionActions}
       featureEditing={attachments.editing} featurePanel={featurePanel}
       backing={attachments.editing && bounds && profile.baseEnabled && backing?.key === backingKey ? backing.outline : undefined}
-      reference={reference} movingReference={movingReference} referenceControls={referenceControls}
+      reference={reference} editingReference={editingReference} referenceControls={referenceControls}
       onLoadReference={file => void loadReference(file)}
-      onReferenceMove={(x, y) => setReference(value => value && { ...value, x, y })}
+      onReferenceTransform={rect => setReference(value => {
+        if (value && value.image === reference?.image) return { ...value, ...rect };
+        return value;
+      })}
       tool={tool} slots={slots} viewControls={viewControls} />
     <PrintPanel scene={scene} chunks={full} exact={exact} error={printError} fit={printFit}
       onResetCamera={() => setPrintFit(value => value + 1)} onProfile={adjustProfile} />

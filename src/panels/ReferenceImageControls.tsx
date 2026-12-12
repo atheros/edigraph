@@ -15,8 +15,8 @@ function PercentageSlider({ label, value, min, max, onChange }: {
   </label>;
 }
 
-export function ReferenceImageControls({ reference, moving, onToggleMove, onLoad, onAdjust, onRemove }: {
-  reference?: ReferenceImage; moving: boolean; onToggleMove: () => void;
+export function ReferenceImageControls({ reference, editing, onToggleEdit, onLoad, onAdjust, onRemove }: {
+  reference?: ReferenceImage; editing: boolean; onToggleEdit: () => void;
   onLoad: (file: File) => void; onAdjust: (settings: Partial<ReferenceImageSettings>) => void; onRemove: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -24,18 +24,17 @@ export function ReferenceImageControls({ reference, moving, onToggleMove, onLoad
   const input = useRef<HTMLInputElement>(null);
   useDismiss(container, open, () => setOpen(false));
 
-  let moveButton = null;
+  let editButton = null;
   let settings = null;
   let remove = null;
   let loadLabel = 'Load image…';
   if (reference) {
-    moveButton = <IconButton label="Move reference image" active={moving} onClick={() => {
+    editButton = <IconButton label="Move or resize reference image" active={editing} onClick={() => {
       setOpen(false);
-      onToggleMove();
+      onToggleEdit();
     }}><IconArrowsMove size={16} /></IconButton>;
     settings = <>
       <div className="reference-filename" title={reference.name}>{reference.name}</div>
-      <PercentageSlider label="Scale" min={5} max={400} value={reference.scale} onChange={scale => onAdjust({ scale })} />
       <PercentageSlider label="Opacity" min={5} max={100} value={reference.opacity} onChange={opacity => onAdjust({ opacity })} />
       <label className="reference-field">
         <span>Placement</span>
@@ -63,7 +62,7 @@ export function ReferenceImageControls({ reference, moving, onToggleMove, onLoad
 
   return <div className="reference-controls" ref={container}>
     <IconButton label="Reference image" active={open} onClick={() => setOpen(value => !value)}><IconPhoto size={16} /></IconButton>
-    {moveButton}
+    {editButton}
     {menu}
     <input ref={input} type="file" accept=".png,.jpg,.jpeg,.webp,.gif,.bmp,.avif" hidden onChange={event => {
       const file = event.currentTarget.files?.[0];

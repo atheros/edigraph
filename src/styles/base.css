@@ -40,6 +40,7 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 /* Top bar */
 .topbar { grid-area: top; display: flex; align-items: center; min-width: 0; z-index: 4; }
 .topbar-start, .identity, .document, .topbar-actions, .file-actions, .history-actions, .view-controls { display: flex; align-items: center; min-width: 0; }
+.app-icon { width: 28px; height: 28px; flex: none; }
 .project-name { min-width: 0; max-width: 260px; border: 0; background: transparent; outline-offset: 0; }
 .profile-name { min-width: 0; border: 0; border-radius: 0; background: transparent; outline-offset: -2px; }
 .zoom-label { display: flex; gap: .6ch; }
@@ -118,6 +119,11 @@ label.color-chip { cursor: pointer; overflow: hidden; }
 .workspace-hint { white-space: nowrap; }
 .viewport { position: absolute; inset: 0; overflow: hidden; }
 .view-canvas { display: block; width: 100%; height: 100%; touch-action: none; user-select: none; }
+.reference-handles { position: absolute; inset: 0; pointer-events: none; }
+.reference-handles span {
+  position: absolute; top: 0; left: 0; width: 10px; height: 10px;
+  background: var(--pop-bg); border: 2px solid var(--focus); box-shadow: 0 0 0 1px rgb(0 0 0 / 60%);
+}
 .workspace-viewport .view-canvas { cursor: crosshair; }
 .cursor-active .view-canvas { cursor: default; }
 .move-active .view-canvas { cursor: grab; }
@@ -215,11 +221,16 @@ label.color-chip { cursor: pointer; overflow: hidden; }
 .reference-actions button { padding: 5px 7px; border: 1px solid var(--pop-line); border-radius: var(--pop-radius); }
 .reference-actions button:hover { background: var(--pop-hover); }
 .reference-drop-instruction { margin: 0; color: var(--muted); }
-.reference-move-hint {
+.reference-drop-hint {
   position: absolute; z-index: 1; top: 10px; left: 50%; transform: translateX(-50%); width: max-content;
   max-width: calc(100% - 24px); padding: 6px 9px; text-align: center; pointer-events: none;
   background: var(--pop-bg); border: 1px solid var(--pop-line); border-radius: var(--pop-radius);
 }
+.reference-edit-bar {
+  display: flex; flex: none; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px;
+  padding: 6px 12px; background: var(--pop-bg); border-bottom: 1px solid var(--pop-line);
+}
+.reference-size { color: var(--muted); font-variant-numeric: tabular-nums; }
 .settings-menu { width: 290px; padding: 12px; display: grid; gap: 8px; text-align: left; }
 .settings-menu h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
 .settings-menu .segments { margin-bottom: 2px; }
