@@ -7,6 +7,22 @@ Stack voxels to build raised details, like lettering on a flat-backed fridge mag
 
 Full-size screenshots · [Darkroom](docs/screenshots/darkroom.png) · [Workshop](docs/screenshots/workshop.png) · [Arcade](docs/screenshots/arcade.png)
 
+## Command line
+
+Install the project dependencies with `npm ci` using Node.js 24 or later. Run `npm link` from the checkout to add
+`edigraph-cli` to your path. Both commands work on saved projects with the desktop app closed.
+
+```sh
+edigraph-cli list-features relief.edigraph
+edigraph-cli export relief.edigraph relief.stl
+edigraph-cli export relief.edigraph relief.3mf --profile multi-part --no-loops
+```
+
+Without linking, run `npm run --silent edigraph-cli -- <command> ...` from the checkout.
+`list-features` prints JSON with the available base, voxel relief, magnet holes, and keychain loops.
+`export` uses the output extension to choose the format and requires a new output file. By default it includes all
+available features. Run `edigraph-cli export --help` for format settings and feature selection by ID.
+
 ## MCP
 
 Both transports expose the same tools. Use absolute paths to work with project and export files.

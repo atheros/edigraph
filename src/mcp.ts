@@ -1,24 +1,14 @@
-import { open, readFile, unlink } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { extname, resolve } from 'node:path';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import jpeg from 'jpeg-js';
 import { paletteEntries, readProject, VoxelModel, type Profile } from './core/model.ts';
 import { buildPrintMesh, printPreviewInfo } from './core/print.ts';
-import { encodeExport, prepareExport } from './exporters/export.ts';
 import { encodeImageMap, jpegMapRaster } from './exporters/image.ts';
+import { exportProject } from './exporters/project-export.ts';
 import { primaryColor, projectFromModel, type ProjectEditor } from './mcp-project.ts';
 import { createEdigraphServer } from './mcp-server.ts';
-
-async function saveNewFile(path: string, bytes: Uint8Array<ArrayBuffer>) {
-  const file = await open(path, 'wx');
-  try {
-    try { await file.writeFile(bytes); }
-    finally { await file.close(); }
-  } catch (error) {
-    await unlink(path).catch(() => undefined);
-    throw error;
-  }
-}
+import { saveNewFile } from './node-files.ts';
 
 await serveStdio(() => {
   let document: { model: VoxelModel; name: string; profile: Profile } | undefined;
@@ -77,13 +67,7 @@ await serveStdio(() => {
       await saveNewFile(path, bytes);
       return path;
     },
-    async model({ project }, options) {
-      const selected = prepareExport(Boolean(project.cells.length), project.profile, project.features ?? [], options);
-      const mesh = await buildPrintMesh(project.cells, selected.profile, undefined, selected.includeParts, selected.features, selected.voxels,
-        selected.colorDepthLayers);
-      const bytes = encodeExport(mesh, project.name, paletteEntries(project.palette, project.paletteNames), options);
-      return { bytes, triangleCount: mesh.triangleCount };
-    },
+    model: ({ project }, options) => exportProject(project, options),
     async image({ project }, format) {
       if (format === 'color-jpeg' || format === 'height-jpeg') {
         return new Uint8Array(jpeg.encode(jpegMapRaster(project.cells, format), 95).data);
