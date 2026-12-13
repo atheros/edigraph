@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { centerFeature, DEFAULT_MAGNET, DEFAULT_KEYCHAIN, featureOutlines, type KeychainLoop, type MagnetPocket, type PrintFeature } from '../src/core/features.ts';
 import { DEFAULT_PROFILE, exampleProject, readProject, VoxelModel, writeProject } from '../src/core/model.ts';
-import { buildPrintMesh, type PrintMesh } from '../src/core/print.ts';
+import { buildPrintMesh, PrintFeatureError, type PrintMesh } from '../src/core/print.ts';
 import { write3mfParts } from '../src/exporters/3mf-parts.ts';
 import { write3mf } from '../src/exporters/3mf.ts';
 import { writeStl } from '../src/exporters/stl.ts';
@@ -155,6 +155,16 @@ test('print geometry diagnoses unprintable feature placements', async () => {
   await assert.rejects(build({ ...loop, y: 12 }), /overlaps the base/);
   await assert.rejects(build({ ...loop, y: 4 }), /hole clears the base/);
   await assert.rejects(buildPrintMesh(cells, { ...profile, baseEnabled: false }, undefined, false, [round]), /enable the base/i);
+});
+
+test('a clearance diagnostic identifies the exact loop among mixed print features', async () => {
+  const obstructed = { ...loop, id: 'obstructed', x: 7.5, y: 4 };
+  await assert.rejects(buildPrintMesh(cells, profile, undefined, false, [loop, round, obstructed]), error => {
+    assert.ok(error instanceof PrintFeatureError);
+    assert.equal(error.featureId, obstructed.id);
+    assert.deepEqual(error.diagnostic, { key: 'diagnostic.printLoopBaseClearance', values: { index: 2 } });
+    return true;
+  });
 });
 
 test('feature edits share undo and redo with voxels and survive a project round-trip', () => {

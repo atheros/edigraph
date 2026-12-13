@@ -4,18 +4,20 @@ import type { Bounds } from './model.ts';
 export type FeatureTool = 'magnet' | 'keychain';
 export type Position = { x: number; y: number };
 type FeatureAnchor = Position & { id: string };
-export type MagnetPocket = FeatureAnchor & { kind: 'magnet'; depth: number } & (
+export type MagnetSettings = { kind: 'magnet'; depth: number } & (
   { shape: 'round'; diameter: number } | { shape: 'rectangle'; width: number; length: number }
 );
 export type KeychainCutThrough = 'none' | 'base' | 'all';
-export type KeychainLoop = FeatureAnchor & { kind: 'keychain'; diameter: number; frame: number; rotation?: number } & (
+export type KeychainSettings = { kind: 'keychain'; diameter: number; frame: number; rotation?: number } & (
   { shape?: 'round'; cutThrough?: KeychainCutThrough } | { shape: 'slot'; length: number }
 );
+export type MagnetPocket = FeatureAnchor & MagnetSettings;
+export type KeychainLoop = FeatureAnchor & KeychainSettings;
 export type PrintFeature = MagnetPocket | KeychainLoop;
 export type CenterAxis = 'both' | 'x' | 'y';
 export type Polygon = [number, number][];
 
-export const DEFAULT_MAGNET = { kind: 'magnet', shape: 'round', diameter: 8.2, depth: 1.8 } as const;
+export const DEFAULT_MAGNET = { kind: 'magnet', depth: 1.8, shape: 'round', diameter: 8.2 } as const;
 export const DEFAULT_KEYCHAIN = { kind: 'keychain', diameter: 2.5, frame: 1.5 } as const;
 const SIDES = 64;
 
@@ -35,32 +37,34 @@ export function readFeatures(data: unknown): PrintFeature[] {
   const invalid = () => new DiagnosticError('diagnostic.projectFeature');
   if (!Array.isArray(data)) throw invalid();
   const ids = new Set<string>();
-  const size = (n: unknown) => typeof n === 'number' && n >= 0.01 && n <= 10000;
   return data.map(value => {
     if (!value || typeof value.id !== 'string' || !value.id || ids.has(value.id)
       || !Number.isFinite(value.x) || !Number.isFinite(value.y)) throw invalid();
     const anchor = { id: value.id, x: value.x, y: value.y };
     ids.add(value.id);
-    if (value.kind === 'magnet' && size(value.depth)) {
-      if (value.shape === 'round' && size(value.diameter)) {
-        return { ...anchor, kind: 'magnet', depth: value.depth, shape: 'round', diameter: value.diameter };
-      }
-      if (value.shape === 'rectangle' && size(value.width) && size(value.length)) {
-        return { ...anchor, kind: 'magnet', depth: value.depth, shape: 'rectangle', width: value.width, length: value.length };
-      }
-    }
-    if (value.kind === 'keychain' && size(value.diameter) && size(value.frame)) {
-      const { diameter, frame, shape, length, rotation, cutThrough } = value;
-      if (rotation !== undefined && (!Number.isFinite(rotation) || rotation < 0 || rotation > 360)) throw invalid();
-      const loop = { ...anchor, kind: 'keychain' as const, diameter, frame, ...(rotation !== undefined && { rotation }) };
-      if (shape === 'slot' && size(length) && length >= diameter) return { ...loop, shape, length };
-      if (shape === 'round' || shape === undefined) {
-        if (cutThrough !== undefined && cutThrough !== 'none' && cutThrough !== 'base' && cutThrough !== 'all') throw invalid();
-        return { ...loop, ...(shape && { shape }), ...(cutThrough !== undefined && { cutThrough }) };
-      }
-    }
-    throw invalid();
+    const settings = readFeatureSettings(value);
+    if (!settings) throw invalid();
+    return { ...anchor, ...settings };
   });
+}
+
+export function readFeatureSettings(data: unknown): MagnetSettings | KeychainSettings | undefined {
+  if (!data || typeof data !== 'object') return;
+  const { kind, shape, diameter, depth, width, length, frame, rotation, cutThrough } = data as Record<string, unknown>;
+  const size = (n: unknown): n is number => typeof n === 'number' && n >= 0.01 && n <= 10000;
+  if (kind === 'magnet' && size(depth)) {
+    if (shape === 'round' && size(diameter)) return { kind, depth, shape, diameter };
+    if (shape === 'rectangle' && size(width) && size(length)) return { kind, depth, shape, width, length };
+  }
+  if (kind === 'keychain' && size(diameter) && size(frame)) {
+    if (rotation !== undefined && (typeof rotation !== 'number' || !Number.isFinite(rotation) || rotation < 0 || rotation > 360)) return;
+    const loop = { kind, diameter, frame, ...(rotation !== undefined && { rotation }) } as const;
+    if (shape === 'slot' && size(length) && length >= diameter) return { ...loop, shape, length };
+    if (shape === 'round' || shape === undefined) {
+      if (cutThrough !== undefined && cutThrough !== 'none' && cutThrough !== 'base' && cutThrough !== 'all') return;
+      return { ...loop, ...(shape && { shape }), ...(cutThrough !== undefined && { cutThrough }) };
+    }
+  }
 }
 
 function capsule(x: number, y: number, radius: number, extension = 0): Polygon {

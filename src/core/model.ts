@@ -1,5 +1,6 @@
 import { DiagnosticError } from './diagnostics.ts';
-import { readFeatures, type FeatureTool, type PrintFeature } from './features.ts';
+import { DEFAULT_KEYCHAIN, DEFAULT_MAGNET, readFeatures, readFeatureSettings,
+  type FeatureTool, type KeychainSettings, type MagnetSettings, type PrintFeature } from './features.ts';
 
 export type Color = `#${string}`;
 export type PaletteEntry = { color: Color; name: string };
@@ -34,6 +35,8 @@ export type Profile = {
   reliefOuter: number;
   reliefInner: number;
   colorMode: 'indexed' | 'rgb';
+  magnetDefaults: MagnetSettings;
+  keychainDefaults: KeychainSettings;
 };
 export type Project = {
   version: 1;
@@ -58,6 +61,8 @@ export const DEFAULT_PROFILE: Profile = {
   reliefOuter: 0.15,
   reliefInner: 0,
   colorMode: 'indexed',
+  magnetDefaults: DEFAULT_MAGNET,
+  keychainDefaults: DEFAULT_KEYCHAIN,
 };
 export const DEFAULT_PALETTE: Color[] = ['#197345', '#ffd24a', '#eb404b', '#292631', '#fff3d4'];
 const defaultPaletteNames: PaletteNames = {
@@ -462,15 +467,18 @@ export function writeProject(project: Project): Uint8Array<ArrayBuffer> {
 
 export function readProfile(data: Partial<Profile>): Profile {
   const profile = { ...DEFAULT_PROFILE, ...data };
+  const magnetDefaults = readFeatureSettings(profile.magnetDefaults);
+  const keychainDefaults = readFeatureSettings(profile.keychainDefaults);
   const dimensions = ['pitch', 'layer', 'baseThickness', 'baseOffset', 'baseOuter', 'baseInner', 'reliefOuter', 'reliefInner'] as const;
   if (dimensions.some(key => !Number.isFinite(profile[key]) || profile[key] < 0 || profile[key] > 10000)
     || profile.pitch < 0.01 || profile.layer < 0.01 || (profile.baseEnabled && profile.baseThickness < 0.01)
     || !isColor(profile.baseColor) || !['indexed', 'rgb'].includes(profile.colorMode)
-    || typeof profile.baseEnabled !== 'boolean' || typeof profile.name !== 'string') {
+    || typeof profile.baseEnabled !== 'boolean' || typeof profile.name !== 'string'
+    || magnetDefaults?.kind !== 'magnet' || keychainDefaults?.kind !== 'keychain') {
     throw new DiagnosticError('diagnostic.projectProfile');
   }
   profile.baseColor = profile.baseColor.toLowerCase() as Color;
-  return profile;
+  return { ...profile, magnetDefaults, keychainDefaults };
 }
 
 export function readProject(text: string): Project {

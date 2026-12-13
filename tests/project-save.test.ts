@@ -31,3 +31,24 @@ test('save and load round-trip the example project with canonical zero coordinat
   const cells = project.cells.map(cell => ({ ...cell, x: cell.x === 0 ? 0 : cell.x, y: cell.y === 0 ? 0 : cell.y }));
   assert.deepEqual(readProject(new TextDecoder().decode(writeProject(project))), { ...project, cells });
 });
+
+test('save and load preserve custom attachment defaults and the settings of existing attachments', () => {
+  const project: Project = {
+    ...exampleProject(),
+    profile: {
+      ...DEFAULT_PROFILE,
+      magnetDefaults: { kind: 'magnet', shape: 'rectangle', width: 7, length: 10, depth: 2 },
+      keychainDefaults: { kind: 'keychain', shape: 'slot', diameter: 3, length: 6, frame: 2, rotation: 90 },
+    },
+    features: [
+      { kind: 'magnet', id: 'existing', x: 2, y: 1, shape: 'round', diameter: 8.2, depth: 1.8 },
+      { kind: 'keychain', id: 'existing-loop', x: 1, y: 8, diameter: 2.5, frame: 1.5, cutThrough: 'base' },
+    ],
+  };
+  const loaded = readProject(new TextDecoder().decode(writeProject(project)));
+  assert.deepEqual(loaded.profile, project.profile);
+  assert.deepEqual(loaded.features, project.features);
+  assert.throws(() => readProject(JSON.stringify({
+    ...project, profile: { ...project.profile, keychainDefaults: { ...project.profile.keychainDefaults, length: 1 } },
+  })), /invalid print profile/);
+});

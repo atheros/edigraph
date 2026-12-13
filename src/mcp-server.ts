@@ -20,24 +20,27 @@ const stroke = z.strictObject({
   points: z.array(point).min(1).max(8192),
 });
 const distance = z.number().min(0).max(10000);
+const size = distance.min(0.01);
+const magnet = z.strictObject({ kind: z.literal('magnet'), depth: size });
+const keychain = z.strictObject({
+  kind: z.literal('keychain'), diameter: size, frame: size, rotation: z.number().min(0).max(360).optional(),
+});
+const roundMagnet = magnet.extend({ shape: z.literal('round'), diameter: size });
+const rectangleMagnet = magnet.extend({ shape: z.literal('rectangle'), width: size, length: size });
+const roundLoop = keychain.extend({ shape: z.literal('round').optional(), cutThrough: z.enum(['none', 'base', 'all']).optional() });
+const slotLoop = keychain.extend({ shape: z.literal('slot'), length: size });
 const profilePatch = z.strictObject({
   name: z.string(), pitch: distance, layer: distance, baseEnabled: z.boolean(), baseThickness: distance,
   baseOffset: distance, baseColor: color, baseOuter: distance, baseInner: distance, reliefOuter: distance,
   reliefInner: distance, colorMode: z.enum(['indexed', 'rgb']),
+  magnetDefaults: z.union([roundMagnet, rectangleMagnet]),
+  keychainDefaults: z.union([roundLoop, slotLoop]),
 }).partial();
 const swatch = z.strictObject({ color, name: z.string().trim().min(1) });
 const featureId = z.string().min(1);
-const size = distance.min(0.01);
-const anchor = z.strictObject({ x: z.number(), y: z.number() });
-const magnet = anchor.extend({ kind: z.literal('magnet'), depth: size });
-const keychain = anchor.extend({
-  kind: z.literal('keychain'), diameter: size, frame: size, rotation: z.number().min(0).max(360).optional(),
-});
+const anchor = { x: z.number(), y: z.number() };
 const printFeature = z.union([
-  magnet.extend({ shape: z.literal('round'), diameter: size }),
-  magnet.extend({ shape: z.literal('rectangle'), width: size, length: size }),
-  keychain.extend({ shape: z.literal('round').optional(), cutThrough: z.enum(['none', 'base', 'all']).optional() }),
-  keychain.extend({ shape: z.literal('slot'), length: size }),
+  roundMagnet.extend(anchor), rectangleMagnet.extend(anchor), roundLoop.extend(anchor), slotLoop.extend(anchor),
 ]);
 const empty = z.strictObject({});
 const run = z.strictObject({ color, count: z.number().int().min(1).max(MAX_LAYER) });

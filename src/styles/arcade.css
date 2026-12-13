@@ -24,6 +24,7 @@
   --stage: #0e0b1d; --preview-bg: #2a2150;
   --pop-bg: #211a3d; --pop-line: #4a3d85; --pop-hover: #2e2556; --pop-shadow: 6px 6px 0 #07050f; --focus: #ffd84a;
   --view-grid: #8a7ad6; --view-grid-strength: 1; --view-hover: #ffd84a; --view-blocked: #ff4fa3;
+  --view-feature-error: #ff5f64;
 }
 [data-theme="arcade"][data-mode="light"] {
   --bg: #f4eddb; --check: #ebe2cb; --window: #fffbf0; --title: #ddd3f7; --border: #5b4ba0; --drop: #2b1f5c; --edge: #2b1f5c;
@@ -47,10 +48,11 @@
   & .tool-dock, & .print-panel { gap: 20px; }
 
   /* Bevelled buttons */
-  & .icon-button, & .fit-button, & .swap-button, & .segments button, & .tool-tile {
+  & .icon-button, & .fit-button, & .swap-button, & .segments button, & .tool-tile, & .feature-centering button {
     background: var(--btn); color: var(--ink); box-shadow: inset -2px -2px 0 var(--btn-dark), inset 2px 2px 0 var(--btn-light);
   }
-  & .icon-button:active:not(:disabled), & .fit-button:active, & .swap-button:active, & .segments button:active, & .tool-tile:active {
+  & .icon-button:active:not(:disabled), & .fit-button:active, & .swap-button:active, & .segments button:active,
+  & .tool-tile:active, & .feature-centering button:active {
     box-shadow: inset 2px 2px 0 var(--btn-dark), inset -2px -2px 0 var(--btn-light);
   }
   & .icon-button[aria-pressed="true"] { background: var(--cyan); color: var(--on-bright); box-shadow: inset -2px -2px 0 var(--cyan-dark), inset 2px 2px 0 var(--cyan-light); }
@@ -171,13 +173,13 @@
   & .inline-error { margin: 0 12px 12px; padding: 8px; background: var(--edge); color: var(--magenta); box-shadow: 0 0 0 2px var(--magenta); font-size: 12px; }
 
   /* Print profile window */
-  & .profile { padding: 10px 12px; }
+  & .profile { --profile-indent: 18px; padding: 10px 12px; }
   & .profile-name {
     flex: none; max-width: none; height: 34px; margin-bottom: 6px; padding: 0 10px; background: var(--field);
     box-shadow: inset 0 0 0 2px var(--border); font-weight: 700; color: var(--ink);
   }
   & .number-row { min-height: 36px; }
-  & .field-label, & .corner-rounding summary { font: 11px var(--font-pixel); color: var(--muted); text-transform: uppercase; }
+  & .field-label, & .profile-section summary { font: 11px var(--font-pixel); color: var(--muted); text-transform: uppercase; }
   & .measurement { gap: 6px; height: 26px; padding: 0 8px; background: var(--field); box-shadow: inset 0 0 0 2px var(--border); }
   & .measurement input { width: 44px; color: var(--cyan-text); font-size: 13px; }
   & .measurement .unit { color: var(--muted); font-size: 11px; }
@@ -187,11 +189,14 @@
   & .switch::after { content: attr(data-on); right: 0; color: var(--muted); }
   & .switch:checked::before { background: transparent; color: var(--muted); }
   & .switch:checked::after { background: var(--cyan); color: var(--on-bright); }
-  & .corner-rounding summary { gap: 6px; height: 36px; }
-  & .corner-rounding summary::before { content: '›'; width: 13px; font: 16px var(--font-mono); transition: transform .12s; }
-  & .corner-rounding[open] summary::before { transform: rotate(90deg); }
+  & .profile-section summary { gap: 6px; min-height: 36px; }
+  & .profile-section summary::before { content: '›'; width: 13px; flex: none; font: 16px var(--font-mono); transition: transform .12s; }
+  & .profile-section[open] summary::before { transform: rotate(90deg); }
   & .summary-note { font-size: 10px; }
-  & .corner-rounding .number-row { padding-left: 18px; }
+  & .profile-section .number-row { padding-inline-start: var(--profile-indent); }
+  & .feature-select select { background: var(--field); border: 2px solid var(--border); color: var(--cyan-text); }
+  & .feature-properties .panel-header { height: auto; min-height: 26px; padding-block: 2px; }
+  & .feature-properties .panel-header h2 { flex: 0 1 auto; max-width: none; white-space: normal; }
   & .color-modes { background: var(--field); box-shadow: inset 0 0 0 2px var(--border); }
   & .color-modes button, & .settings-section .segments button { height: auto; padding: 5px 8px; font-size: 10px; background: transparent; color: var(--muted); box-shadow: none; }
   & .color-modes button[aria-pressed="true"], & .settings-section .segments button[aria-pressed="true"] { background: var(--yellow); color: var(--on-bright); box-shadow: none; }

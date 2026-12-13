@@ -85,7 +85,7 @@
     height: 30px; padding: 0 10px; border-radius: 8px; white-space: nowrap; pointer-events: none;
     background: var(--tooltip-bg); color: var(--tooltip-ink); font-size: 12px; box-shadow: 0 8px 24px rgba(0, 0, 0, .35);
   }
-  & .tool-tile:hover::after { display: flex; }
+  & .tool-tile:not([title]):hover::after { display: flex; }
   & .palette-panel { flex: 0 1 auto; min-height: 0; }
   & .palette-panel::before { content: ''; flex: none; width: 28px; height: 1px; margin: 10px 0; background: var(--divider); }
   & .color-slots { display: flex; flex-direction: column; align-items: center; gap: 4px; flex: none; }
@@ -112,8 +112,6 @@
   & .workspace { background: var(--bg); }
   & .workspace-stage { background: var(--bg); }
   & .workspace-selection { gap: 4px 12px; padding: 5px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
-  & .feature-panel { padding: 4px 0; }
-  & .feature-panel select { min-height: 28px; padding: 0 6px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--raised); }
   & .selection-options .segments button, & .selection-options .layer-field input { height: 25px; }
   & .selection-options .segments, & .selection-options .layer-field { min-height: 32px; }
   & .selection-options .layer-field { height: 32px; }
@@ -157,10 +155,10 @@
   & .preview-state.ready::before { content: '✓'; font-weight: 700; }
   & .preview-stage { border-radius: 12px; background: var(--preview-bg); border: 1px solid var(--line); }
   & .preview-footer { margin-top: 10px; gap: 4px; font: 12px var(--font-mono); color: var(--kbd-ink); }
-  & .dims-unit { color: var(--muted); margin-right: auto; }
-  & .preview-footer .icon-button { width: 28px; height: 28px; border-radius: 6px; color: var(--muted); }
+  & .dims-unit { color: var(--muted); }
+  & .preview-footer .icon-button { width: 28px; height: 28px; margin-inline-start: auto; border-radius: 6px; color: var(--muted); }
   & .inline-error { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: var(--error-bg); color: var(--error-ink); font-size: 12px; }
-  & .profile { gap: 2px; margin: 0 -16px -16px; padding: 0 16px 16px; }
+  & .profile { --profile-indent: 20px; gap: 2px; margin: 0 -16px -16px; padding: 0 16px 16px; }
   & .profile-name {
     flex: none; height: 36px; padding: 0 10px; margin-bottom: 8px; border: 1px solid var(--active); border-radius: 8px;
     background: var(--raised); color: var(--ink-strong); font-weight: 500; max-width: none;
@@ -178,11 +176,14 @@
   & .switch::after { left: 2px; top: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--soft); transition: left .12s; }
   & .switch:checked { background: var(--accent); }
   & .switch:checked::after { left: 16px; background: var(--on-accent); }
-  & .corner-rounding summary { gap: 6px; height: 38px; color: var(--soft); }
-  & .corner-rounding summary::before { content: '›'; width: 14px; font-size: 16px; text-align: center; transition: transform .12s; }
-  & .corner-rounding[open] summary::before { transform: rotate(90deg); }
+  & .profile-section summary { gap: 6px; min-height: 38px; color: var(--soft); }
+  & .profile-section summary::before { content: '›'; width: 14px; flex: none; font-size: 16px; text-align: center; transition: transform .12s; }
+  & .profile-section[open] summary::before { transform: rotate(90deg); }
   & .summary-note { font: 11px var(--font-mono); color: var(--muted); }
-  & .corner-rounding .number-row { padding-left: 20px; }
+  & .profile-section .number-row { padding-inline-start: var(--profile-indent); }
+  & .feature-select select, & .feature-centering button { border: 1px solid var(--line-2); border-radius: 7px; background: var(--raised); }
+  & .feature-select select { width: 104px; min-height: 28px; }
+  & .feature-centering button:hover, & .feature-properties .panel-header .icon-button:hover { background: var(--active); }
   & .color-modes { padding: 2px; border-radius: 7px; }
   & .color-modes button { height: 24px; padding: 0 10px; border-radius: 5px; font-size: 12px; font-weight: 400; }
 

@@ -48,7 +48,8 @@ export class FeatureDisplay {
     this.backing.geometry = new ShapeGeometry(path.toShapes());
   }
 
-  sync(features: readonly PrintFeature[], selected: string | undefined, color: string) {
+  sync(features: readonly PrintFeature[], selected: string | undefined, invalidId: string | undefined,
+    colors: { hover: string; featureError: string }) {
     this.clearMarkers();
     for (const feature of features) {
       const { outer, hole } = featureOutlines(feature, [feature.x, feature.y]);
@@ -56,21 +57,24 @@ export class FeatureDisplay {
       const marker = new Group();
       marker.position.set(feature.x, feature.y, 0);
       const active = feature.id === selected;
-      const ink = active ? color : '#26b9cf';
+      const invalid = feature.id === invalidId;
+      let ink = '#26b9cf';
+      if (active) ink = colors.hover;
+      if (invalid) ink = colors.featureError;
       const shape = new Shape(outer.map(([x, y]) => new Vector2(x, y)));
       if (hole) shape.holes.push(new Path(hole.map(([x, y]) => new Vector2(x, y))));
       const fill = new Mesh(new ShapeGeometry(shape), new MeshBasicMaterial({
-        color: ink, side: DoubleSide, depthTest: false, depthWrite: false, transparent: true, opacity: active ? 0.42 : 0.2,
+        color: ink, side: DoubleSide, depthTest: false, depthWrite: false, transparent: true, opacity: active || invalid ? 0.42 : 0.2,
       }));
-      fill.renderOrder = 10;
+      fill.renderOrder = invalid ? 12 : 10;
       marker.add(fill);
       this.cleanups.push(() => { fill.geometry.dispose(); fill.material.dispose(); });
       for (const polygon of hole ? [outer, hole] : [outer]) {
         const geometry = new BufferGeometry().setFromPoints(polygon.map(([x, y]) => new Vector3(x, y, 0)));
         const material = new LineBasicMaterial({ color: ink, depthTest: false, depthWrite: false,
-          transparent: true, opacity: active ? 1 : 0.8 });
+          transparent: true, opacity: active || invalid ? 1 : 0.8 });
         const line = new LineLoop(geometry, material);
-        line.renderOrder = 11;
+        line.renderOrder = invalid ? 13 : 11;
         marker.add(line);
         this.cleanups.push(() => { geometry.dispose(); material.dispose(); });
       }
@@ -78,8 +82,9 @@ export class FeatureDisplay {
     }
   }
 
-  pick(point: Position) {
+  pick(point: Position, id?: string) {
     for (const [feature, outline] of [...this.outlines].reverse()) {
+      if (id !== undefined && feature.id !== id) continue;
       if (contains(outline, { x: point.x - feature.x, y: point.y - feature.y })) return feature;
     }
   }

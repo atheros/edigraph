@@ -21,7 +21,7 @@ Start a new document with Deposit selected so the user can draw immediately. Sho
 
 ## Selection tools
 
-Cursor (**V**, `pointer`) is a neutral mode. Clicking or dragging the canvas leaves the model alone while pan, orbit, and zoom still work.
+Cursor (**V**, `pointer`) selects magnet pockets and keychain loops. Drag an attachment to move it or click an empty part of the workspace to clear the selection.
 
 Box Select (**S**, `marquee`) and Lasso (**L**, `lasso`) trace a footprint on the XY plane. By default they select one layer at the drag's starting height. Limited depth counts downward, including the starting layer. All Layers includes every occupied layer in the footprint. In Arcade, the Selection panel sits between Tools and Palette. In Workshop and Darkroom the options appear in a bar above the canvas.
 
@@ -31,9 +31,9 @@ The workspace bar offers Copy, Cut, Paste, Move (**M**, `arrows-move`), Raise, a
 
 Magnet (**N**, `magnet`) places blind pockets from the underside of the base. The default round pocket has an 8.2 mm diameter and a 1.8 mm depth. This gives an 8 mm magnet 0.2 mm of diametral clearance. Rectangular pockets use independent width and length. Every pocket must fit inside the backing and leave material above it.
 
-Keychain (**K**, `key`) starts an inverted-U loop at the upper edge in the flat view. The default round opening is 2.5 mm and the frame is 1.5 mm wide. A slot has straight sides, rounded ends, and separate width and length controls. Rotate the loop clockwise from 0 to 360° around its attachment point. The loop is as thick as the base and shares its color. The frame must overlap the backing and the opening must stay clear.
+Keychain (**K**, `key`) places an inverted-U loop on the clicked base edge. The default round opening is 2.5 mm and the frame is 1.5 mm wide. A slot has straight sides, rounded ends, and separate width and length controls. Rotate the loop clockwise from 0 to 360° around its attachment point. The loop is as thick as the base and shares its color. The frame must overlap the backing and the opening must stay clear.
 
-The active tool shows all features of its type on the workspace. Select a feature to edit or delete it, or drag it to move. Use the centering buttons to align a feature horizontally or vertically with the model's bounds. Magnets can also be centered on both axes at once. Projects save feature positions and dimensions in millimeters. The print preview and all exports share the same validated feature geometry.
+Both attachment types remain visible in the workspace. The Magnet and Keychain tools each place one attachment using the defaults stored in the Print profile, then return to Cursor and select the new attachment. A selected attachment's properties replace the profile in the sidebar. Use the centering buttons to align it horizontally or vertically with the model's bounds. Magnets can also be centered on both axes at once. Projects save attachment positions and dimensions in millimeters. The print preview and all exports share the same validated feature geometry.
 
 ## Color and palette
 

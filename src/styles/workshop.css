@@ -155,12 +155,19 @@
   & .switch { width: 18px; height: 18px; margin-right: 28px; border: 1.5px solid var(--rule); }
   & .switch:checked { background: var(--inv-bg); }
   & .switch:checked::after { left: 5px; top: 1px; width: 4px; height: 9px; border: solid var(--inv-ink); border-width: 0 2px 2px 0; transform: rotate(45deg); }
-  & .corner-rounding summary { gap: 8px; height: 38px; padding: 0 14px; border-bottom: 1px solid var(--rule-soft); letter-spacing: .04em; text-transform: uppercase; }
-  & .corner-rounding summary:hover { background: var(--hover); }
-  & .corner-rounding summary::before { content: '+'; width: 14px; text-align: center; font-size: 14px; }
-  & .corner-rounding[open] summary::before { content: '−'; }
+  & .profile { --profile-indent: 36px; }
+  & .profile-section summary { gap: 8px; min-height: 38px; padding: 0 14px; border-bottom: 1px solid var(--rule-soft); letter-spacing: .04em; text-transform: uppercase; }
+  & .profile-section summary:hover { background: var(--hover); }
+  & .profile-section summary::before { content: '+'; width: 14px; flex: none; text-align: center; font-size: 14px; }
+  & .profile-section[open] summary::before { content: '−'; }
   & .summary-note { color: var(--muted); }
-  & .corner-rounding .number-row { padding-left: 36px; }
+  & .profile-section .number-row { padding-inline-start: var(--profile-indent); }
+  & .feature-select select, & .feature-centering button { border: 1px solid var(--rule); background: var(--bg); }
+  & .feature-properties .panel-header { height: auto; min-height: 32px; padding-block: 2px; }
+  & .feature-centering, & .feature-rotation-slider { margin-inline: 14px; }
+  & .feature-rotation-slider { width: calc(100% - 28px); }
+  & .profile-section .feature-rotation-slider { width: calc(100% - var(--profile-indent) - 14px); }
+  & .feature-centering button:hover, & .feature-properties .panel-header .icon-button:hover { background: var(--hover); }
   & .color-modes { border: 1px solid var(--rule); }
   & .color-modes button { height: 26px; padding: 0 10px; font-size: 11px; }
   & .color-modes .segments-caption { display: none; }

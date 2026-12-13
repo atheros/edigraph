@@ -10,7 +10,7 @@ import type { BackingOutline } from '../core/print.ts';
 import { isSelectionTool, type SelectionOverlay } from '../core/selection.ts';
 import type { ReferenceImage, ReferenceImageRect } from '../referenceImage.ts';
 import { useTheme } from '../ThemeContext.ts';
-import { Viewport, type CameraMode, type FeatureEditing, type SceneProps, type SelectionStrokeHandler, type StrokeHandler, type Target } from '../Viewport.tsx';
+import { Viewport, type CameraMode, type FeatureEditing, type FeatureError, type SceneProps, type SelectionStrokeHandler, type StrokeHandler, type Target } from '../Viewport.tsx';
 import { hexLabel } from './Palette.tsx';
 
 function CursorChip({ hover, color }: { hover?: Target; color?: Color }) {
@@ -44,8 +44,8 @@ function DarkroomHint({ orbit, tool }: { orbit: boolean; tool: Tool }) {
   let orbitHint = null;
   if (orbit) orbitHint = <span><kbd>Alt</kbd> {t('workspace.dragOrbit')}</span>;
   let mouseHint: ReactNode = <><span><kbd>{t('mouse.left')}</kbd> {t('workspace.colorOne')}</span><span><kbd>{t('mouse.right')}</kbd> {t('workspace.colorTwo')}</span></>;
-  if (tool === 'cursor') mouseHint = null;
-  if (isSelectionTool(tool) || isFeatureTool(tool)) mouseHint = <span><kbd>{t('mouse.left')}</kbd> {t('workspace.select')}</span>;
+  if (isSelectionTool(tool) || tool === 'cursor') mouseHint = <span><kbd>{t('mouse.left')}</kbd> {t('workspace.select')}</span>;
+  if (isFeatureTool(tool)) mouseHint = <span><kbd>{t('mouse.left')}</kbd> {t('workspace.place')}</span>;
   if (tool === 'move') mouseHint = <span><kbd>{t('mouse.left')}</kbd> {t('workspace.move')}</span>;
   return <div className="workspace-hint" aria-hidden="true">
     {mouseHint}<span><kbd>Shift</kbd> {t('workspace.dragPan')}</span>{orbitHint}
@@ -61,13 +61,14 @@ function ArcadeHint({ orbit }: { orbit: boolean }) {
 }
 
 export function Workspace({ scene, name, full, sliced, mode, activeLayer, grid, onGrid, orbitTool, onOrbitTool,
-  fit, onFit, onStroke, onSelectionStroke, selection, selectionOptions, selectionActions, featureEditing, featurePanel, backing,
+  fit, onFit, onStroke, onSelectionStroke, selection, selectionOptions, selectionActions, featureEditing, featureError, backing,
   reference, editingReference, onReferenceTransform, onLoadReference, referenceControls, tool, slots, viewControls }: {
   scene: SceneProps; name: string; full: Map<string, DisplayMesh>; sliced: Map<string, DisplayMesh>;
   mode: CameraMode; activeLayer: number | null; grid: boolean; onGrid: () => void;
   orbitTool: boolean; onOrbitTool: () => void; fit: number; onFit: () => void; onStroke: StrokeHandler;
   onSelectionStroke: SelectionStrokeHandler; selection: SelectionOverlay; selectionOptions: ReactNode; selectionActions: ReactNode;
-  featureEditing?: FeatureEditing; featurePanel: ReactNode;
+  featureEditing: FeatureEditing;
+  featureError?: FeatureError;
   backing?: BackingOutline;
   reference?: ReferenceImage; editingReference: boolean; referenceControls: ReactNode;
   onReferenceTransform: (rect: Partial<ReferenceImageRect>) => void;
@@ -148,12 +149,12 @@ export function Workspace({ scene, name, full, sliced, mode, activeLayer, grid, 
       if (file) onLoadReference(file);
     }}>
     {toolbar}
-    <div className="workspace-selection">{selectionOptions}{selectionActions}{featurePanel}</div>
+    <div className="workspace-selection">{selectionOptions}{selectionActions}</div>
     {referenceHint}
     <div className={stageClass}>
       <Viewport {...scene} kind="workspace" chunks={chunks} mode={mode} activeLayer={activeLayer} grid={grid} fit={fit}
         orbitTool={orbitTool} onStroke={onStroke} onSelectionStroke={onSelectionStroke} selection={selection}
-        featureEditing={featureEditing} backing={backing}
+        featureEditing={featureEditing} featureError={featureError} backing={backing}
         reference={reference} editingReference={editingReference} onReferenceTransform={onReferenceTransform}
         onHover={setHover} onZoom={setZoom} />
       {empty}

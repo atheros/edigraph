@@ -27,9 +27,9 @@ function DimensionLine({ size, action }: { size?: number[]; action: ReactNode })
   return <div className="preview-footer">{text}{action}</div>;
 }
 
-export function PrintPanel({ scene, chunks, exact, error, fit, onResetCamera, onProfile }: {
-  scene: SceneProps; chunks: Map<string, DisplayMesh>; exact?: PrintMesh; error?: string;
-  fit: number; onResetCamera: () => void; onProfile: ProfileChange;
+export function PrintPanel({ scene, chunks, exact, error, hasFeatureError, fit, onResetCamera, onProfile, properties }: {
+  scene: SceneProps; chunks: Map<string, DisplayMesh>; exact?: PrintMesh; error?: string; hasFeatureError: boolean;
+  fit: number; onResetCamera: () => void; onProfile: ProfileChange; properties?: ReactNode;
 }) {
   const { t } = useLanguage();
   const theme = useTheme();
@@ -43,12 +43,13 @@ export function PrintPanel({ scene, chunks, exact, error, fit, onResetCamera, on
     stateClass += ' ready';
     size = exact.max.map((value, i) => value - exact.min[i]);
   }
-  const badge = <span className={stateClass} role="status">{state}</span>;
+  const errorTitle = hasFeatureError ? error : undefined;
+  const badge = <span className={stateClass} role="status" title={errorTitle}>{state}</span>;
   const reset = <IconButton label={t('print.reset')} onClick={onResetCamera}><IconRefresh size={15} /></IconButton>;
   let empty = null;
   if (!scene.bounds) empty = <span className="empty-preview">{t('print.noModel')}</span>;
   let errorMessage = null;
-  if (error) errorMessage = <p className="inline-error" role="status">{error}</p>;
+  if (error && !hasFeatureError) errorMessage = <p className="inline-error" role="status">{error}</p>;
 
   // Where the status badge, the reset button and the dimensions sit differs per theme.
   let headerActions = null;
@@ -65,7 +66,15 @@ export function PrintPanel({ scene, chunks, exact, error, fit, onResetCamera, on
     dimensions = <DimensionCells size={size} />;
   }
 
-  return <aside className="print-panel" aria-label={t('print.andProfile')}>
+  let inspector = properties;
+  let label = t('print.andProperties');
+  if (!properties) {
+    inspector = <Panel className="profile-panel" title={t('print.profile')}>
+      <ProfileForm profile={scene.profile} onChange={onProfile} />
+    </Panel>;
+    label = t('print.andProfile');
+  }
+  return <aside className="print-panel" aria-label={label}>
     <Panel className="preview-panel" title={t('print.preview')} actions={headerActions}>
       <div className="preview-stage">
         <Viewport {...scene} kind="print" chunks={chunks} exact={exact} mode="3d" activeLayer={null} grid={false} fit={fit} />
@@ -75,8 +84,6 @@ export function PrintPanel({ scene, chunks, exact, error, fit, onResetCamera, on
       {dimensions}
       {errorMessage}
     </Panel>
-    <Panel className="profile-panel" title={t('print.profile')}>
-      <ProfileForm profile={scene.profile} onChange={onProfile} />
-    </Panel>
+    {inspector}
   </aside>;
 }

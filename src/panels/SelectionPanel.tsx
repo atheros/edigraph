@@ -32,7 +32,7 @@ export function SelectionActions({ selection, moving, onMove }: {
 }) {
   const { t, plural } = useLanguage();
   const { count, pasting, canPaste, canRaise, canLower, copy, paste, place, shiftLayer, cancel } = selection;
-  if (!count && !canPaste && !moving) return null;
+  if (!count && !canPaste) return null;
   let hint = null;
   let selectedActions = null;
   let pasteButton = null;
@@ -46,8 +46,8 @@ export function SelectionActions({ selection, moving, onMove }: {
       <IconButton label={t('selection.copy')} onClick={() => copy()}><IconCopy size={17} /></IconButton>
       <IconButton label={t('selection.cut')} onClick={() => copy(true)}><IconScissors size={17} /></IconButton>
     </>;
-  } else if (moving) hint = <span className="selection-count">{t('selection.selectToMove')}</span>;
-  if (!pasting) pasteButton = <IconButton label={t('selection.paste')} disabled={!canPaste} onClick={paste}><IconClipboard size={17} /></IconButton>;
+  }
+  if (canPaste && !pasting) pasteButton = <IconButton label={t('selection.paste')} onClick={paste}><IconClipboard size={17} /></IconButton>;
   if (pasting) placement = <button className="selection-place" title={t('selection.placeHint')} onClick={place}>
     <IconCheck size={17} />{t('selection.place')}
   </button>;
@@ -63,9 +63,7 @@ export function SelectionActions({ selection, moving, onMove }: {
       <IconButton label={t('selection.clear')} onClick={cancel}><IconX size={17} /></IconButton>
     </>;
   }
-  let moveHint = null;
-  if (count && moving) moveHint = <span className="selection-hint">{t('selection.drag')}</span>;
   return <div className="selection-actions" role="group" aria-label={t('selection.actions')}>
-    {hint}{moveHint}{selectedActions}{pasteButton}{movement}
+    {hint}{selectedActions}{pasteButton}{movement}
   </div>;
 }

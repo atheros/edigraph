@@ -1,5 +1,6 @@
 import { useLanguage } from '../i18n/LanguageProvider.tsx';
 import { NumberField } from '../components/NumberField.tsx';
+import { KeychainFields, MagnetFields } from '../components/PrintFeatureFields.tsx';
 import { SegmentedControl, type Segment } from '../components/SegmentedControl.tsx';
 import type { Profile } from '../core/model.ts';
 
@@ -30,10 +31,18 @@ export function ProfileForm({ profile, onChange }: { profile: Profile; onChange:
       data-off={t('profile.switchOff')} data-on={t('profile.switchOn')} checked={profile.baseEnabled}
       onChange={event => onChange('baseEnabled', event.target.checked)} /></label>
     {baseFields}
-    <details className="corner-rounding"><summary><span>{t('profile.rounding')}</span><span className="summary-note">{t('profile.radii', { count: radii })}</span></summary>
+    <details className="profile-section"><summary><span>{t('profile.rounding')}</span><span className="summary-note">{t('profile.radii', { count: radii })}</span></summary>
       {baseCorners}
       <NumberField label={t('profile.reliefOuter')} value={profile.reliefOuter} onChange={value => onChange('reliefOuter', value)} />
       <NumberField label={t('profile.reliefInner')} value={profile.reliefInner} onChange={value => onChange('reliefInner', value)} />
+    </details>
+    <details className="profile-section">
+      <summary>{t('profile.magnetDefaults')}</summary>
+      <MagnetFields feature={profile.magnetDefaults} onChange={defaults => onChange('magnetDefaults', defaults)} />
+    </details>
+    <details className="profile-section">
+      <summary>{t('profile.keychainDefaults')}</summary>
+      <KeychainFields feature={profile.keychainDefaults} onChange={defaults => onChange('keychainDefaults', defaults)} />
     </details>
     <div className="number-row"><span className="field-label">{t('profile.colorMode')}</span>
       <SegmentedControl className="color-modes" label={t('profile.colorMode')} segments={colorModes} value={profile.colorMode}

@@ -20,6 +20,18 @@ export type PrintMesh = MeshGeometry & {
   backing?: BackingOutline;
 };
 
+type FeatureDiagnosticKey = 'diagnostic.printMagnetDepth' | 'diagnostic.printMagnetPlacement'
+  | 'diagnostic.printLoopFrame' | 'diagnostic.printLoopBaseClearance' | 'diagnostic.printLoopClearance';
+
+export class PrintFeatureError extends DiagnosticError<FeatureDiagnosticKey> {
+  readonly featureId: string;
+
+  constructor(key: FeatureDiagnosticKey, featureId: string, index: number) {
+    super(key, { index });
+    this.featureId = featureId;
+  }
+}
+
 export function printPreviewInfo(mesh: PrintMesh, includeMesh: boolean) {
   const { min, max, triangleCount } = mesh;
   return {
@@ -228,7 +240,7 @@ export async function buildPrintMesh(cells: readonly Cell[], profile: Profile, w
 
   function addBase(backing: CrossSection) {
     const pockets: { depth: number; section: CrossSection }[] = [];
-    const openings: { section: CrossSection; cutThrough: KeychainCutThrough }[] = [];
+    const openings: { id: string; section: CrossSection; cutThrough: KeychainCutThrough }[] = [];
     const frames: CrossSection[] = [];
     const baseOpenings: CrossSection[] = [];
     const reliefOpenings: CrossSection[] = [];
@@ -240,18 +252,18 @@ export async function buildPrintMesh(cells: readonly Cell[], profile: Profile, w
       const outline = own(new CrossSection([outer]));
       if (feature.kind === 'magnet') {
         magnets++;
-        if (feature.depth >= baseHeight) throw new DiagnosticError('diagnostic.printMagnetDepth', { index: magnets });
+        if (feature.depth >= baseHeight) throw new PrintFeatureError('diagnostic.printMagnetDepth', feature.id, magnets);
         const outside = own(outline.subtract(interior));
-        if (!outside.isEmpty()) throw new DiagnosticError('diagnostic.printMagnetPlacement', { index: magnets });
+        if (!outside.isEmpty()) throw new PrintFeatureError('diagnostic.printMagnetPlacement', feature.id, magnets);
         release(outside);
         pockets.push({ depth: feature.depth, section: outline });
       } else if (hole) {
         const opening = own(new CrossSection([hole]));
         const loop = own(outline.subtract(opening));
         const overlap = own(loop.intersect(backing));
-        if (overlap.area() <= 1e-8) throw new DiagnosticError('diagnostic.printLoopFrame', { index: openings.length + 1 });
+        if (overlap.area() <= 1e-8) throw new PrintFeatureError('diagnostic.printLoopFrame', feature.id, openings.length + 1);
         const cutThrough = feature.shape === 'slot' ? 'none' : feature.cutThrough ?? 'none';
-        openings.push({ section: opening, cutThrough });
+        openings.push({ id: feature.id, section: opening, cutThrough });
         frames.push(loop);
         if (cutThrough !== 'none') baseOpenings.push(opening);
         if (cutThrough === 'all') reliefOpenings.push(opening);
@@ -263,11 +275,11 @@ export async function buildPrintMesh(cells: readonly Cell[], profile: Profile, w
     if (frames.length) {
       const frameFootprint = own(CrossSection.union(frames));
       footprint = own(backing.add(frameFootprint));
-      for (const [index, { section, cutThrough }] of openings.entries()) {
+      for (const [index, { id, section, cutThrough }] of openings.entries()) {
         const obstruction = own(section.intersect(cutThrough === 'none' ? footprint : frameFootprint));
         if (obstruction.area() > 1e-8) {
           const key = cutThrough === 'none' ? 'diagnostic.printLoopBaseClearance' : 'diagnostic.printLoopClearance';
-          throw new DiagnosticError(key, { index: index + 1 });
+          throw new PrintFeatureError(key, id, index + 1);
         }
         release(obstruction);
       }

@@ -21,7 +21,7 @@ import { openNativeProject, saveBytes } from './files.ts';
 import type { PrintJob, PrintResult } from './mcp-desktop.ts';
 import { projectFromModel } from './mcp-project.ts';
 import { PrintPanel } from './panels/PrintPanel.tsx';
-import { FeaturePanel } from './panels/FeaturePanel.tsx';
+import { FeatureProperties } from './panels/FeatureProperties.tsx';
 import { Panel } from './components/Panel.tsx';
 import type { ProfileChange } from './panels/ProfileForm.tsx';
 import { ReferenceImageControls } from './panels/ReferenceImageControls.tsx';
@@ -40,7 +40,7 @@ import { ThemeContext } from './ThemeContext.ts';
 import { useVoxelSelection } from './useVoxelSelection.ts';
 import { usePrintFeatures } from './usePrintFeatures.ts';
 import { useDesktopMcp } from './useDesktopMcp.ts';
-import type { CameraMode, Target } from './Viewport.tsx';
+import type { CameraMode, FeatureError, Target } from './Viewport.tsx';
 import type { EditReply, EditRequest } from './workers/edit.worker.ts';
 import type { PrintReply, PrintRequest } from './workers/print.worker.ts';
 
@@ -112,7 +112,7 @@ export function App() {
   const [printFit, setPrintFit] = useState(0);
   const [full, setFull] = useState(emptyMeshes);
   const [sliced, setSliced] = useState(emptyMeshes);
-  const [print, setPrint] = useState<{ key: string; mesh?: PrintMesh; error?: UiMessage }>();
+  const [print, setPrint] = useState<{ key: string; mesh?: PrintMesh; error?: UiMessage; featureId?: string }>();
   const [backing, setBacking] = useState<{ key: string; outline: BackingOutline }>();
   const [status, setStatus] = useState<UiMessage>();
   const [exporting, setExporting] = useState(false);
@@ -128,12 +128,12 @@ export function App() {
   const ticket = useRef(0);
   const pendingExport = useRef<{ id: number; filename: string; mime: string } | null>(null);
   const mcpPrintJobs = useRef(new Map<number, (reply: PrintResult | Error) => void>());
-  const { name: _profileName, colorMode: _colorMode, ...geometryProfile } = profile;
+  const { name: _profileName, colorMode: _colorMode, magnetDefaults, keychainDefaults, ...geometryProfile } = profile;
   const buildKey = `${generation.current}:${revision}:${JSON.stringify(geometryProfile)}`;
   const backingKey = JSON.stringify([generation.current, voxelRevision, profile.pitch, profile.baseOffset,
     profile.baseOuter, profile.baseInner, profile.reliefOuter, profile.reliefInner]);
   // Saved state: the document is clean while it matches what was last saved or loaded.
-  const documentKey = JSON.stringify([buildKey, name, profile.name, profile.colorMode, swatches]);
+  const documentKey = JSON.stringify([buildKey, name, profile.name, profile.colorMode, magnetDefaults, keychainDefaults, swatches]);
   const [savedKey, setSavedKey] = useState(documentKey);
   const markClean = useRef(false);
   useLayoutEffect(() => {
@@ -190,6 +190,7 @@ export function App() {
   });
   const attachments = usePrintFeatures({
     model: model.current, tool, profile, bounds, onEdit: () => setRevision(value => value + 1),
+    onPlaced: () => setTool('cursor'),
   });
 
   useEffect(() => {
@@ -264,6 +265,7 @@ export function App() {
   function replaceProject(project: Project) {
     selection.clear();
     attachments.reset();
+    if (isFeatureTool(tool)) setTool('cursor');
     removeReference();
     generation.current++;
     cancelAnimationFrame(editFrame.current);
@@ -296,6 +298,10 @@ export function App() {
     setSlots(previous => index === 0 ? [color, previous[1]] : [previous[0], color]);
   }
   function chooseTool(next: Tool) {
+    if (isFeatureTool(next) && !attachments.available) {
+      setStatus(message(attachments.unavailableHint));
+      return;
+    }
     if (isSelectionTool(next)) selection.leaveMove();
     else if (next !== 'move') selection.clear();
     if (next !== tool) attachments.reset();
@@ -643,6 +649,7 @@ export function App() {
         if (key === 'escape') {
           selection.cancel();
           attachments.reset();
+          if (isFeatureTool(tool)) chooseTool('cursor');
         }
         if (key === 'delete' && attachments.selected) {
           event.preventDefault();
@@ -657,7 +664,7 @@ export function App() {
           selection.shiftLayer(key === 'pageup' ? 1 : -1);
         }
         const next = toolForKey(key);
-        if (next) chooseTool(next);
+        if (next && !(event.repeat && isFeatureTool(next))) chooseTool(next);
         if (key === 'x') swapColors();
         if (key === 'g') setGrid(value => !value);
       }
@@ -668,23 +675,27 @@ export function App() {
 
   let exact: PrintMesh | undefined;
   let printError: string | undefined;
+  let featureError: FeatureError | undefined;
   if (print?.key === buildKey) {
     exact = print.mesh;
     printError = renderMessage(print.error, translations);
+    if (print.featureId && printError) featureError = { id: print.featureId, message: printError };
   }
   const scene = { model: model.current, bounds, profile, tool, appearance: appearanceKey };
   const viewControls = <ViewControls activeLayer={activeLayer} modelHeight={bounds?.height ?? 1} onActiveLayer={setActiveLayer}
     mode={mode} onMode={next => { setMode(next); setOrbitTool(false); }} />;
   let dockOptions = null;
   let workspaceOptions = null;
-  let featurePanel = null;
-  if (isFeatureTool(tool)) {
-    featurePanel = <FeaturePanel tool={tool} features={attachments.features} selected={attachments.selected}
-      placing={attachments.placing} available={attachments.available} unavailableHint={attachments.unavailableHint}
-      rotationPreview={attachments.rotationPreview}
-      onAdd={() => { setOrbitTool(false); setEditingReference(false); attachments.add(); }}
-      onSelect={attachments.select} onChange={attachments.change} onDelete={attachments.remove}
+  let properties;
+  if (attachments.selected) {
+    properties = <FeatureProperties key={attachments.selected.id} feature={attachments.selected} index={attachments.index}
+      canCenter={Boolean(bounds)} onChange={attachments.change} onDelete={attachments.remove}
       onCenter={attachments.center} onPreview={attachments.preview} />;
+  }
+  let backingOutline: BackingOutline | undefined;
+  const showBacking = isFeatureTool(tool) || (tool === 'cursor' && attachments.editing.features.length > 0);
+  if (showBacking && bounds && profile.baseEnabled && backing?.key === backingKey) {
+    backingOutline = backing.outline;
   }
   if (isSelectionTool(tool) && !orbitTool) {
     const options = <SelectionOptions depth={selection.depth} onChange={selection.setDepth} />;
@@ -722,8 +733,7 @@ export function App() {
       onOrbitTool={() => { setOrbitTool(value => !value); setEditingReference(false); }}
       fit={fit} onFit={() => setFit(value => value + 1)} onStroke={applyStroke} onSelectionStroke={selection.onStroke}
       selection={selection.overlay} selectionOptions={workspaceOptions} selectionActions={selectionActions}
-      featureEditing={attachments.editing} featurePanel={featurePanel}
-      backing={attachments.editing && bounds && profile.baseEnabled && backing?.key === backingKey ? backing.outline : undefined}
+      featureEditing={attachments.editing} featureError={featureError} backing={backingOutline}
       reference={reference} editingReference={editingReference} referenceControls={referenceControls}
       onLoadReference={file => void loadReference(file)}
       onReferenceTransform={rect => setReference(value => {
@@ -731,8 +741,8 @@ export function App() {
         return value;
       })}
       tool={tool} slots={slots} viewControls={viewControls} />
-    <PrintPanel scene={scene} chunks={full} exact={exact} error={printError} fit={printFit}
-      onResetCamera={() => setPrintFit(value => value + 1)} onProfile={adjustProfile} />
+    <PrintPanel scene={scene} chunks={full} exact={exact} error={printError} hasFeatureError={Boolean(featureError)} fit={printFit}
+      onResetCamera={() => setPrintFit(value => value + 1)} onProfile={adjustProfile} properties={properties} />
     <Notice message={renderMessage(status, translations)} onDismiss={() => setStatus(undefined)} />
   </main>;
   if (!hasProject) editor = <main className="startup-background" />;

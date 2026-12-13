@@ -1,5 +1,6 @@
 import { useLanguage } from './i18n/LanguageProvider.tsx';
 import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import {
   Box3, DoubleSide, EdgesGeometry, Group, LineBasicMaterial, LineSegments,
   Mesh, MeshBasicMaterial, OrthographicCamera, Plane, PlaneGeometry, Raycaster, Scene,
@@ -20,10 +21,11 @@ export type CameraMode = 'flat' | 'isometric' | '3d';
 export type Target = Point & { occupied: boolean };
 export type StrokeHandler = (phase: 'start' | 'move' | 'finish', target?: Target, alternate?: boolean) => void;
 export type SelectionStrokeHandler = (phase: 'start' | 'move' | 'finish' | 'cancel', point?: Point) => void;
+export type FeatureError = { id: string; message: string };
+type ClientPoint = Pick<PointerEvent, 'clientX' | 'clientY'>;
 export type FeatureEditing = {
   features: readonly PrintFeature[];
   selected?: string;
-  placing: boolean;
   onSelect: (id?: string) => void;
   onPlace: (point: Position) => void;
   onDrag: (phase: 'move' | 'finish' | 'cancel', feature: PrintFeature, point?: Position) => void;
@@ -49,6 +51,7 @@ type ViewportProps = {
   onSelectionStroke?: SelectionStrokeHandler;
   selection?: SelectionOverlay;
   featureEditing?: FeatureEditing;
+  featureError?: FeatureError;
   backing?: BackingOutline;
   reference?: ReferenceImage;
   editingReference?: boolean;
@@ -66,11 +69,13 @@ function rgb(hex: string) {
 function readTokens(element: HTMLElement) {
   const style = getComputedStyle(element);
   const token = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback;
+  const blocked = token('--view-blocked', '#d54052');
   return {
     grid: rgb(token('--view-grid', '#8c6bb8')),
     gridStrength: Number(token('--view-grid-strength', '1')) || 1,
     hover: token('--view-hover', '#7137f0'),
-    blocked: token('--view-blocked', '#d54052'),
+    blocked,
+    featureError: token('--view-feature-error', blocked),
   };
 }
 
@@ -109,6 +114,7 @@ function gridMaterial() {
 export function Viewport(props: ViewportProps) {
   const { t } = useLanguage();
   const host = useRef<HTMLDivElement>(null);
+  const featureTooltip = useRef<HTMLDivElement>(null);
   const latest = useRef(props);
   const update = useRef<() => void>(() => {});
   const [unavailable, setUnavailable] = useState(false);
@@ -116,6 +122,7 @@ export function Viewport(props: ViewportProps) {
 
   useEffect(() => {
     const element = host.current!;
+    const tooltip = featureTooltip.current;
     let renderer: WebGLRenderer;
     try { renderer = new WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'high-performance' }); }
     catch { setUnavailable(true); return; }
@@ -164,6 +171,8 @@ export function Viewport(props: ViewportProps) {
     let lastChunks: ViewportProps['chunks'] | undefined;
     let lastExact: PrintMesh | undefined;
     let lastFeatures: FeatureEditing | undefined;
+    let lastInvalidId: string | undefined;
+    let hoverPointer: ClientPoint | undefined;
     let lastFeatureAppearance = '';
     let lastTool: Tool | undefined;
     let editingReference = false;
@@ -321,14 +330,16 @@ export function Viewport(props: ViewportProps) {
       selection?.sync(next.selection, next.profile.pitch, next.profile.layer, next.activeLayer, colors.hover);
       const previousFeatures = lastFeatures;
       const nextFeatures = next.featureEditing;
+      const invalidId = next.featureError?.id;
       if (previousFeatures?.features !== nextFeatures?.features || previousFeatures?.selected !== nextFeatures?.selected
-        || next.appearance !== lastFeatureAppearance) {
-        featureDisplay?.sync(nextFeatures?.features ?? [], nextFeatures?.selected, colors.hover);
+        || invalidId !== lastInvalidId || next.appearance !== lastFeatureAppearance) {
+        featureDisplay?.sync(nextFeatures?.features ?? [], nextFeatures?.selected, invalidId, colors);
         lastFeatureAppearance = next.appearance;
+        lastInvalidId = invalidId;
       }
       lastFeatures = nextFeatures;
-      featureDisplay?.syncBacking(nextFeatures && next.backing, next.profile.baseColor);
-      if ((!nextFeatures && !editingReference) || (editingReference && !next.editingReference)) canvas.style.cursor = '';
+      featureDisplay?.syncBacking(next.backing, next.profile.baseColor);
+      if (next.tool !== lastTool || (editingReference && !next.editingReference) || next.orbitTool) canvas.style.cursor = '';
       if (isFeatureTool(next.tool)) hover.visible = false;
       if (next.tool === 'cursor' && lastTool !== 'cursor') showTarget();
       lastTool = next.tool;
@@ -351,11 +362,12 @@ export function Viewport(props: ViewportProps) {
         if (next.kind === 'print') { yaw = -1.40; elevation = 1.07; }
         fitView();
       }
+      syncFeatureTooltip();
       invalidate();
     }
     update.current = sync;
 
-    function pointRay(event: PointerEvent) {
+    function pointRay(event: ClientPoint) {
       const rect = canvas.getBoundingClientRect();
       pointer.set((event.clientX - rect.left) / rect.width * 2 - 1, 1 - (event.clientY - rect.top) / rect.height * 2);
       raycaster.setFromCamera(pointer, camera);
@@ -369,8 +381,31 @@ export function Viewport(props: ViewportProps) {
     }
 
     const featurePlane = new Plane(new Vector3(0, 0, 1));
-    function featurePoint(event: PointerEvent): Position | undefined {
+    function featurePoint(event: ClientPoint): Position | undefined {
       if (pointRay(event).intersectPlane(featurePlane, hit)) return { x: hit.x, y: hit.y };
+    }
+
+    function syncFeatureTooltip() {
+      if (!tooltip) return;
+      const { featureError, orbitTool } = latest.current;
+      if (!featureError || !hoverPointer || editingReference || orbitTool) {
+        tooltip.hidden = true;
+        return;
+      }
+      const rect = element.getBoundingClientRect();
+      const x = hoverPointer.clientX - rect.left;
+      const y = hoverPointer.clientY - rect.top;
+      const point = featurePoint(hoverPointer);
+      if (x < 0 || y < 0 || x > width || y > viewHeight || !point || !featureDisplay?.pick(point, featureError.id)) {
+        tooltip.hidden = true;
+        return;
+      }
+      if (tooltip.textContent !== featureError.message) tooltip.textContent = featureError.message;
+      tooltip.hidden = false;
+      const left = Math.max(8, Math.min(x + 14, width - tooltip.offsetWidth - 8));
+      let top = y + 16;
+      if (top + tooltip.offsetHeight > viewHeight - 8) top = Math.max(8, y - tooltip.offsetHeight - 8);
+      tooltip.style.transform = `translate(${left}px, ${top}px)`;
     }
 
     function dragFeature(event: PointerEvent, active: PointerDrag & FeatureDrag, finished = false) {
@@ -474,6 +509,8 @@ export function Viewport(props: ViewportProps) {
 
     function down(event: PointerEvent) {
       if (drag || event.button > 2) return;
+      hoverPointer = undefined;
+      syncFeatureTooltip();
       const { kind, orbitTool, tool, profile } = latest.current;
       const action = event.button === 1 || (event.shiftKey && kind === 'workspace') ? 'pan'
         : kind === 'print' || (mode === '3d' && (event.altKey || orbitTool)) ? 'orbit' : 'draw';
@@ -495,13 +532,18 @@ export function Viewport(props: ViewportProps) {
         showTarget();
         return;
       }
-      if (action === 'draw' && tool === 'cursor') return;
-      if (action === 'draw' && isFeatureTool(tool)) {
+      if (action === 'draw' && (tool === 'cursor' || isFeatureTool(tool))) {
+        if (event.button !== 0) return;
+        const focused = canvas.ownerDocument.activeElement;
+        // Canvas pointer handling prevents the normal focus change. Commit the field before switching the inspector.
+        if (focused instanceof HTMLElement && focused.matches('input, select, textarea')) {
+          flushSync(() => focused.blur());
+        }
         const editing = latest.current.featureEditing;
-        if (event.button !== 0 || !editing) return;
+        if (!editing) return;
         const point = featurePoint(event);
         if (!point) return;
-        if (editing.placing) { editing.onPlace(point); return; }
+        if (isFeatureTool(tool)) { editing.onPlace(point); return; }
         const feature = featureDisplay?.pick(point);
         editing.onSelect(feature?.id);
         if (!feature) return;
@@ -533,6 +575,11 @@ export function Viewport(props: ViewportProps) {
 
     function move(event: PointerEvent) {
       if (drag && drag.id !== event.pointerId) return;
+      if (tooltip) {
+        hoverPointer = undefined;
+        if (!drag && !event.shiftKey && !(mode === '3d' && event.altKey)) hoverPointer = event;
+        syncFeatureTooltip();
+      }
       if (drag?.kind === 'pan' || drag?.kind === 'orbit') {
         const dx = event.clientX - drag.x;
         const dy = event.clientY - drag.y;
@@ -557,15 +604,13 @@ export function Viewport(props: ViewportProps) {
         const navigating = event.shiftKey || (mode === '3d' && event.altKey);
         canvas.style.cursor = navigating ? '' : referenceCorner(event)?.cursor ?? '';
         showTarget();
-      } else if (isFeatureTool(latest.current.tool)) {
-        const editing = latest.current.featureEditing;
-        if (editing && !editing.placing && !latest.current.orbitTool) {
+      } else if (featureDisplay && latest.current.tool === 'cursor') {
+        if (!latest.current.orbitTool && !event.shiftKey && !(mode === '3d' && event.altKey)) {
           const point = featurePoint(event);
-          if (point && featureDisplay?.pick(point)) { canvas.style.cursor = 'move'; return; }
+          if (point && featureDisplay.pick(point)) { canvas.style.cursor = 'grab'; return; }
         }
         canvas.style.cursor = '';
-        showTarget();
-      } else if (latest.current.kind === 'workspace' && latest.current.tool !== 'cursor') {
+      } else if (latest.current.kind === 'workspace' && !isFeatureTool(latest.current.tool)) {
         const target = pick(event);
         if (drag?.kind === 'draw') latest.current.onStroke?.('move', target, drag.alt);
         showTarget(target);
@@ -597,9 +642,17 @@ export function Viewport(props: ViewportProps) {
       span = Math.min(1e7, Math.max(0.7, span * Math.exp(Math.max(-120, Math.min(120, event.deltaY)) * 0.003)));
       latest.current.onZoom?.(Math.round(fittedSpan / span * 100));
       syncCamera();
+      syncFeatureTooltip();
     }
 
-    const leave = () => { if (!drag) showTarget(); };
+    const leave = () => {
+      hoverPointer = undefined;
+      syncFeatureTooltip();
+      if (!drag) {
+        canvas.style.cursor = '';
+        showTarget();
+      }
+    };
     const context = (event: MouseEvent) => event.preventDefault();
     canvas.addEventListener('pointerdown', down);
     canvas.addEventListener('pointermove', move);
@@ -643,5 +696,8 @@ export function Viewport(props: ViewportProps) {
   useEffect(() => { host.current?.querySelector('canvas')?.setAttribute('aria-label', label); }, [label]);
   let fallback = null;
   if (unavailable) fallback = <div className="view-fallback">{t('view.noWebGl')}</div>;
-  return <div ref={host} className={`viewport ${props.kind}-viewport`}>{fallback}</div>;
+  return <div ref={host} className={`viewport ${props.kind}-viewport`}>
+    {fallback}
+    {props.kind === 'workspace' && <div ref={featureTooltip} className="feature-tooltip" role="tooltip" hidden />}
+  </div>;
 }
