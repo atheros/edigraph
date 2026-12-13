@@ -10,6 +10,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             mcp::mcp_connect,
             mcp::mcp_set_enabled,
+            mcp::mcp_set_authorization_required,
             mcp::mcp_respond,
             mcp::mcp_read_project,
             mcp::mcp_write_file,

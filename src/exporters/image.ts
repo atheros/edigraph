@@ -5,7 +5,8 @@ export const COLOR_MAP_FORMATS = ['indexed-png', 'rgba-png'] as const;
 export const HEIGHT_MAP_FORMATS = ['gray16-png', 'gray8-png', 'gray16-pgm'] as const;
 export type ImageMap = 'color-map' | 'height-map';
 export type ImageFormat = typeof COLOR_MAP_FORMATS[number] | typeof HEIGHT_MAP_FORMATS[number];
-type MapJpegFormat = 'color-jpeg' | 'height-jpeg';
+export const JPEG_MAP_FORMATS = ['color-jpeg', 'height-jpeg'] as const;
+type MapJpegFormat = typeof JPEG_MAP_FORMATS[number];
 export type DesktopImageFormat = ImageFormat | MapJpegFormat;
 
 export const IMAGE_FORMATS = {
@@ -188,12 +189,17 @@ export function encodeImageMap(cells: readonly Cell[], format: ImageFormat, pale
 }
 
 export async function encodeJpegMap(cells: readonly Cell[], format: MapJpegFormat) {
-  const { info, pixels } = mapRaster(cells, format);
-  const canvas = new OffscreenCanvas(info.width, info.rows);
+  const { width, height, data } = jpegMapRaster(cells, format);
+  const canvas = new OffscreenCanvas(width, height);
   const context = canvas.getContext('2d');
   if (!context) throw new Error('Could not create the JPEG image.');
-  context.putImageData(new ImageData(new Uint8ClampedArray(pixels.buffer), info.width, info.rows), 0, 0);
+  context.putImageData(new ImageData(new Uint8ClampedArray(data.buffer), width, height), 0, 0);
   const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.95 });
   if (blob.type !== 'image/jpeg') throw new Error('JPEG encoding is unavailable.');
   return new Uint8Array(await blob.arrayBuffer());
+}
+
+export function jpegMapRaster(cells: readonly Cell[], format: MapJpegFormat) {
+  const { info, pixels } = mapRaster(cells, format);
+  return { width: info.width, height: info.rows, data: pixels };
 }

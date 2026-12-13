@@ -4,6 +4,7 @@ import type { DesktopReply, DesktopRequest, Editor } from './mcp-desktop.ts';
 
 type McpStatus = {
   enabled: boolean;
+  authorizationRequired: boolean;
   running: boolean;
   endpoint: string;
   token: string | null;
@@ -11,12 +12,13 @@ type McpStatus = {
 };
 
 const endpoint = 'http://127.0.0.1:31358/mcp';
-const initial: McpStatus = { endpoint, enabled: false, running: false, token: null, error: null };
+const initial: McpStatus = { endpoint, enabled: false, authorizationRequired: true, running: false, token: null, error: null };
 
 export type DesktopMcpSettings = McpStatus & {
   available: boolean;
   busy: boolean;
   setEnabled: (enabled: boolean) => void;
+  setAuthorizationRequired: (required: boolean) => void;
 };
 
 export function useDesktopMcp(editor: Editor): DesktopMcpSettings {
@@ -37,7 +39,8 @@ export function useDesktopMcp(editor: Editor): DesktopMcpSettings {
         reply = await handleDesktopMcp(request, endpoint, {
           snapshot: () => current.current.snapshot(),
           markSaved: key => current.current.markSaved(key),
-          draw: input => current.current.draw(input),
+          inspect: () => current.current.inspect(),
+          edit: operation => current.current.edit(operation),
           load: (project, replaceUnsaved) => current.current.load(project, replaceUnsaved),
           print: (job, signal) => current.current.print(job, signal),
         });
@@ -53,11 +56,11 @@ export function useDesktopMcp(editor: Editor): DesktopMcpSettings {
     return () => { active = false; };
   }, [available]);
 
-  async function setEnabled(enabled: boolean) {
+  async function update(command: 'mcp_set_enabled' | 'mcp_set_authorization_required', args: Record<string, boolean>) {
     if (!available || busy) return;
     setBusy(true);
     try {
-      setStatus(await invoke<McpStatus>('mcp_set_enabled', { enabled }));
+      setStatus(await invoke<McpStatus>(command, args));
     } catch (error) {
       setStatus(previous => ({ ...previous, error: String(error) }));
     } finally {
@@ -65,5 +68,9 @@ export function useDesktopMcp(editor: Editor): DesktopMcpSettings {
     }
   }
 
-  return { ...status, available, busy, setEnabled };
+  return {
+    ...status, available, busy,
+    setEnabled: enabled => void update('mcp_set_enabled', { enabled }),
+    setAuthorizationRequired: required => void update('mcp_set_authorization_required', { required }),
+  };
 }

@@ -18,6 +18,17 @@ export type PrintMesh = MeshGeometry & {
   backing?: BackingOutline;
 };
 
+export function printPreviewInfo(mesh: PrintMesh, includeMesh: boolean) {
+  const { min, max, triangleCount } = mesh;
+  return {
+    min, max, triangleCount,
+    ...(includeMesh && { mesh: {
+      origin: mesh.origin,
+      positions: Array.from(mesh.positions), indices: Array.from(mesh.indices), colors: Array.from(mesh.colors),
+    } }),
+  };
+}
+
 let runtime: Promise<ManifoldToplevel> | undefined;
 
 export function loadGeometry(wasmUrl?: string) {

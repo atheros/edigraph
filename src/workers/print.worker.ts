@@ -1,15 +1,15 @@
 import wasmUrl from 'manifold-3d/manifold.wasm?url';
-import { buildPrintMesh, type PrintMesh } from '../core/print.ts';
+import { buildPrintMesh, printPreviewInfo, type PrintMesh } from '../core/print.ts';
 import type { Cell, PaletteEntry, Profile } from '../core/model.ts';
 import type { PrintFeature } from '../core/features.ts';
 import { encodeExport, prepareExport, type ExportOptions } from '../exporters/export.ts';
 import { encodeImageMap, encodeJpegMap, type DesktopImageFormat } from '../exporters/image.ts';
 
 type Snapshot = { key: string; cells: Cell[]; profile: Profile; features: PrintFeature[] };
-type PreviewInfo = Pick<PrintMesh, 'min' | 'max' | 'triangleCount'>;
+type PreviewInfo = ReturnType<typeof printPreviewInfo>;
 export type PrintRequest =
   | ({ kind: 'preview' } & Snapshot)
-  | ({ kind: 'preview-info'; ticket: number } & Snapshot)
+  | ({ kind: 'preview-info'; includeMesh: boolean; ticket: number } & Snapshot)
   | { kind: 'image-export'; format: DesktopImageFormat; cells: Cell[]; ticket: number; palette: readonly PaletteEntry[] }
   | ({ kind: 'export'; options: ExportOptions; title: string; ticket: number; palette: readonly PaletteEntry[] } & Snapshot);
 export type PrintReply =
@@ -36,8 +36,8 @@ self.onmessage = async ({ data }: MessageEvent<PrintRequest>) => {
       self.postMessage({ kind: 'preview', key: data.key, mesh: copy } satisfies PrintReply,
         { transfer: [copy.positions.buffer, copy.indices.buffer, copy.colors.buffer] });
     } else if (data.kind === 'preview-info') {
-      const { min, max, triangleCount } = await previewMesh(data);
-      self.postMessage({ kind: 'preview-info', ticket: data.ticket, info: { min, max, triangleCount } } satisfies PrintReply);
+      const info = printPreviewInfo(await previewMesh(data), data.includeMesh);
+      self.postMessage({ kind: 'preview-info', ticket: data.ticket, info } satisfies PrintReply);
     } else if (data.kind === 'image-export') {
       const { format, cells } = data;
       const bytes = format === 'color-jpeg' || format === 'height-jpeg'

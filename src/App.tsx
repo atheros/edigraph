@@ -16,7 +16,8 @@ import { listExportFeatures, type ExportOptions } from './exporters/export.ts';
 import { IMAGE_FORMATS, inspectImageMap, type DesktopImageFormat } from './exporters/image.ts';
 import type { BackingOutline, PrintMesh } from './core/print.ts';
 import { openNativeProject, saveBytes } from './files.ts';
-import type { DrawingStroke, PrintJob, PrintResult } from './mcp-desktop.ts';
+import type { PrintJob, PrintResult } from './mcp-desktop.ts';
+import { projectFromModel } from './mcp-project.ts';
 import { PrintPanel } from './panels/PrintPanel.tsx';
 import { FeaturePanel } from './panels/FeaturePanel.tsx';
 import { Panel } from './components/Panel.tsx';
@@ -163,17 +164,18 @@ export function App() {
     });
   }
 
+  function patchSelectionMeshes(chunks: Set<string>, placed?: readonly VoxelSpan[]) {
+    patchMeshes(chunks);
+    if (placed && activeLayer !== null) {
+      const visible = placed.reduce((top, span) => Math.max(top, span.z + height(span.runs)), activeLayer);
+      if (visible !== activeLayer) setActiveLayer(visible);
+    }
+  }
+
   const selection = useVoxelSelection({
     model: model.current, tool,
     onMove: () => { setTool('move'); setOrbitTool(false); setEditingReference(false); },
-    onEdit: (chunks, placed) => {
-      patchMeshes(chunks);
-      if (placed && activeLayer !== null) {
-        let visible = activeLayer;
-        for (const span of placed) visible = Math.max(visible, span.z + height(span.runs));
-        if (visible !== activeLayer) setActiveLayer(visible);
-      }
-    },
+    onEdit: patchSelectionMeshes,
     onPaste: (spans: readonly VoxelSpan[]) => {
       if (profile.colorMode !== 'indexed') return;
       const colors = new Set<Color>();
@@ -396,11 +398,7 @@ export function App() {
     else if (!paletteChanged && current.revision !== before) setRevision(value => value + 1);
   }
   function projectSnapshot(): Project {
-    const features = model.current.features();
-    const palette = model.current.palette;
-    return { version: 1, name, profile, cells: model.current.cells(),
-      palette: palette.map(entry => entry.color), paletteNames: Object.fromEntries(palette.map(entry => [entry.color, entry.name])),
-      ...(features.length && { features }) };
+    return projectFromModel(model.current, name, profile);
   }
   async function projectFileOperation<T>(operation: () => Promise<T>, fallback: string, inDialog: boolean) {
     if (fileBusy.current) return;
@@ -482,32 +480,17 @@ export function App() {
     });
   }
 
-  function drawMcpStroke({ tool, points, color = slots[0] }: DrawingStroke) {
-    if (stage !== 'editor' || projectAction || fileBusy.current) throw new Error('Finish choosing or saving a project before editing.');
-    if (drawingStroke.current || selection.pasting) throw new Error('Finish the current edit before applying an MCP stroke.');
-    const current = model.current;
-    if (profile.colorMode === 'indexed' && (tool === 'deposit' || tool === 'paint' || tool === 'fill')
-      && !current.palette.some(entry => entry.color === color)) {
-      throw new Error('Use a color from the project palette in indexed mode.');
-    }
-    const changed = new Set<string>();
-    flushSync(() => {
-      current.begin();
-      for (const point of points) current.apply(tool, point, color).forEach(chunk => changed.add(chunk));
-      if (current.finish()) {
-        selection.clear();
-        refreshHistory(value => value + 1);
-        patchMeshes(changed);
-      }
-    });
-    return changed.size;
+  function requireMcpProject() {
+    if (!hasProject) throw new Error('Load or create a project first.');
+    return model.current;
   }
 
   const mcp = useDesktopMcp({
     snapshot: () => {
-      if (!hasProject) throw new Error('Open a project before using the current document.');
-      return { project: projectSnapshot(), key: buildKey, documentKey };
+      requireMcpProject();
+      return { project: projectSnapshot(), key: buildKey, documentKey, dirty: savedKey !== documentKey };
     },
+    inspect: requireMcpProject,
     markSaved(key) {
       if (key !== documentKey) return;
       setSavedKey(key);
@@ -521,7 +504,33 @@ export function App() {
       }
       flushSync(() => replaceProject(project));
     },
-    draw: drawMcpStroke,
+    edit(operation) {
+      const current = requireMcpProject();
+      if (stage !== 'editor' || projectAction || fileBusy.current) throw new Error('Finish choosing or saving a project before editing.');
+      if (drawingStroke.current || selection.pasting) throw new Error('Finish the current editor gesture before editing.');
+      return flushSync(() => {
+        const before = current.revision;
+        let changedVoxels = false;
+        const result = operation({
+          model: current, profile, primaryColor: slots[0], setName, paletteChanged: syncPaletteChange,
+          setProfile(next) {
+            if (profile.colorMode !== 'indexed' && next.colorMode === 'indexed') current.includePaletteColors(slots);
+            setProfile(next);
+          },
+          voxelsChanged(chunks, placed) {
+            if (!chunks.size) return;
+            changedVoxels = true;
+            selection.clear();
+            patchSelectionMeshes(chunks, placed);
+          },
+        });
+        if (current.revision !== before) {
+          attachments.reset();
+          if (!changedVoxels) setRevision(value => value + 1);
+        }
+        return result;
+      });
+    },
     print: runMcpPrint,
   });
   async function loadProjectFile(path: string, text: string) {

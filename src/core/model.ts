@@ -459,14 +459,8 @@ export function writeProject(project: Project): Uint8Array<ArrayBuffer> {
   return new TextEncoder().encode(JSON.stringify(project));
 }
 
-export function readProject(text: string): Project {
-  const project = JSON.parse(text) as Project;
-  if (!project || project.version !== 1 || typeof project.name !== 'string' || !Array.isArray(project.cells)
-    || !Array.isArray(project.palette) || !project.palette.every(isColor) || !project.profile) {
-    throw new Error('This file is not an Edigraph project.');
-  }
-  const profile = { ...DEFAULT_PROFILE, ...project.profile };
-  const features = project.features === undefined ? undefined : readFeatures(project.features);
+export function readProfile(data: Partial<Profile>): Profile {
+  const profile = { ...DEFAULT_PROFILE, ...data };
   const dimensions = ['pitch', 'layer', 'baseThickness', 'baseOffset', 'baseOuter', 'baseInner', 'reliefOuter', 'reliefInner'] as const;
   if (dimensions.some(key => !Number.isFinite(profile[key]) || profile[key] < 0 || profile[key] > 10000)
     || profile.pitch < 0.01 || profile.layer < 0.01 || (profile.baseEnabled && profile.baseThickness < 0.01)
@@ -475,6 +469,17 @@ export function readProject(text: string): Project {
     throw new Error('The project has an invalid print profile.');
   }
   profile.baseColor = profile.baseColor.toLowerCase() as Color;
+  return profile;
+}
+
+export function readProject(text: string): Project {
+  const project = JSON.parse(text) as Project;
+  if (!project || project.version !== 1 || typeof project.name !== 'string' || !Array.isArray(project.cells)
+    || !Array.isArray(project.palette) || !project.palette.every(isColor) || !project.profile) {
+    throw new Error('This file is not an Edigraph project.');
+  }
+  const profile = readProfile(project.profile);
+  const features = project.features === undefined ? undefined : readFeatures(project.features);
   const palette = [...new Set(project.palette.map(color => color.toLowerCase() as Color))];
   let paletteNames: PaletteNames | undefined;
   if (project.paletteNames !== undefined) {

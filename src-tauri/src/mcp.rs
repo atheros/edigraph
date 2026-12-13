@@ -16,7 +16,7 @@ use std::{
     net::SocketAddr,
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, Mutex,
     },
     time::Duration,
@@ -39,12 +39,38 @@ const MAX_REQUEST: usize = 1024 * 1024;
 const MAX_PROJECT: u64 = 64 * 1024 * 1024;
 static NEXT_REQUEST: AtomicU64 = AtomicU64::new(1);
 
-#[derive(Default, Deserialize, Serialize)]
+#[derive(Deserialize, Serialize)]
+#[serde(default)]
 struct Config {
-    #[serde(default)]
     enabled: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    authorization_required: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
     token: Option<String>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            authorization_required: true,
+            token: None,
+        }
+    }
+}
+
+impl Config {
+    fn status(&self, listener: Option<&Listener>, error: Option<String>) -> McpStatus {
+        McpStatus {
+            enabled: self.enabled,
+            authorization_required: self.authorization_required,
+            running: listener.is_some(),
+            endpoint: ENDPOINT,
+            token: listener
+                .filter(|_| self.authorization_required)
+                .map(|listener| listener.authorization.token.clone()),
+            error,
+        }
+    }
 }
 
 fn config_path(app: &AppHandle) -> Result<PathBuf, String> {
@@ -83,8 +109,10 @@ fn write_config(path: &Path, config: &Config) -> Result<(), String> {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct McpStatus {
     enabled: bool,
+    authorization_required: bool,
     running: bool,
     endpoint: &'static str,
     token: Option<String>,
@@ -118,7 +146,13 @@ impl Drop for PendingRequest {
     }
 }
 
+struct Authorization {
+    required: AtomicBool,
+    token: String,
+}
+
 struct Listener {
+    authorization: Arc<Authorization>,
     pending: Arc<Pending>,
     task: tauri::async_runtime::JoinHandle<()>,
 }
@@ -164,7 +198,7 @@ fn http_error(status: StatusCode, error: &str) -> HttpResponse {
 
 async fn forward_request(
     request: Request<Incoming>,
-    authorization: Arc<str>,
+    authorization: Arc<Authorization>,
     channel: Channel<HttpRequest>,
     pending: Arc<Pending>,
     limit: Arc<Semaphore>,
@@ -185,13 +219,14 @@ async fn forward_request(
     if request.uri().path() != "/mcp" {
         return http_error(StatusCode::NOT_FOUND, "MCP endpoint is /mcp.");
     }
-    if !headers
-        .get(header::AUTHORIZATION)
-        .and_then(|value| value.to_str().ok()?.split_once(' '))
-        .is_some_and(|(scheme, token)| {
-            scheme.eq_ignore_ascii_case("Bearer")
-                && auth_matches(token.as_bytes(), authorization.as_bytes())
-        })
+    if authorization.required.load(Ordering::Acquire)
+        && !headers
+            .get(header::AUTHORIZATION)
+            .and_then(|value| value.to_str().ok()?.split_once(' '))
+            .is_some_and(|(scheme, token)| {
+                scheme.eq_ignore_ascii_case("Bearer")
+                    && auth_matches(token.as_bytes(), authorization.token.as_bytes())
+            })
     {
         let mut reply = http_error(
             StatusCode::UNAUTHORIZED,
@@ -288,9 +323,18 @@ async fn forward_request(
     }
 }
 
-fn serve(socket: TcpListener, token: &str, channel: Channel<HttpRequest>) -> Listener {
-    let authorization: Arc<str> = token.into();
+fn serve(
+    socket: TcpListener,
+    token: String,
+    authorization_required: bool,
+    channel: Channel<HttpRequest>,
+) -> Listener {
+    let authorization = Arc::new(Authorization {
+        required: AtomicBool::new(authorization_required),
+        token,
+    });
     let pending = Arc::new(Pending::default());
+    let policy = authorization.clone();
     let requests = pending.clone();
     let task = tauri::async_runtime::spawn(async move {
         let mut connections = JoinSet::new();
@@ -304,7 +348,7 @@ fn serve(socket: TcpListener, token: &str, channel: Channel<HttpRequest>) -> Lis
                 continue;
             }
             let (authorization, channel, requests, limit) = (
-                authorization.clone(),
+                policy.clone(),
                 channel.clone(),
                 requests.clone(),
                 limit.clone(),
@@ -329,17 +373,30 @@ fn serve(socket: TcpListener, token: &str, channel: Channel<HttpRequest>) -> Lis
             });
         }
     });
-    Listener { pending, task }
+    Listener {
+        authorization,
+        pending,
+        task,
+    }
+}
+
+enum ConfigChange {
+    Enabled(bool),
+    AuthorizationRequired(bool),
 }
 
 async fn update_listener(
     connection: &mut Connection,
     path: &Path,
-    requested: Option<bool>,
+    requested: Option<ConfigChange>,
 ) -> Result<McpStatus, String> {
     let mut config = read_config(path)?;
-    if let Some(enabled) = requested {
-        config.enabled = enabled;
+    match requested {
+        Some(ConfigChange::Enabled(enabled)) => config.enabled = enabled,
+        Some(ConfigChange::AuthorizationRequired(required)) => {
+            config.authorization_required = required;
+        }
+        None => {}
     }
     if !config.enabled {
         if requested.is_some() {
@@ -348,19 +405,26 @@ async fn update_listener(
         if let Some(listener) = connection.listener.take() {
             listener.stop().await;
         }
-    } else if connection.listener.is_none() {
+    } else if let Some(listener) = &connection.listener {
+        if requested.is_some() {
+            write_config(path, &config)?;
+            listener
+                .authorization
+                .required
+                .store(config.authorization_required, Ordering::Release);
+        }
+    } else {
         let socket = match TcpListener::bind(ADDRESS).await {
             Ok(socket) => socket,
-            Err(error) if requested.is_none() => {
-                return Ok(McpStatus {
-                    enabled: true,
-                    running: false,
-                    endpoint: ENDPOINT,
-                    token: None,
-                    error: Some(format!("Could not listen at {ENDPOINT}. {error}")),
-                })
+            Err(error) => {
+                let error = format!("Could not listen at {ENDPOINT}. {error}");
+                match requested {
+                    Some(ConfigChange::Enabled(_)) => return Err(error),
+                    Some(ConfigChange::AuthorizationRequired(_)) => write_config(path, &config)?,
+                    None => {}
+                }
+                return Ok(config.status(None, Some(error)));
             }
-            Err(error) => return Err(format!("Could not listen at {ENDPOINT}. {error}")),
         };
         let channel = connection
             .channel
@@ -375,16 +439,14 @@ async fn update_listener(
         if missing_token || requested.is_some() {
             write_config(path, &config)?;
         }
-        connection.listener = Some(serve(socket, config.token.as_deref().unwrap(), channel));
+        connection.listener = Some(serve(
+            socket,
+            config.token.clone().unwrap(),
+            config.authorization_required,
+            channel,
+        ));
     }
-    let running = connection.listener.is_some();
-    Ok(McpStatus {
-        enabled: config.enabled,
-        running,
-        endpoint: ENDPOINT,
-        token: config.token.filter(|_| running),
-        error: None,
-    })
+    Ok(config.status(connection.listener.as_ref(), None))
 }
 
 #[tauri::command]
@@ -410,7 +472,21 @@ pub async fn mcp_set_enabled(
     update_listener(
         &mut *state.0.lock().await,
         &config_path(&app)?,
-        Some(enabled),
+        Some(ConfigChange::Enabled(enabled)),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn mcp_set_authorization_required(
+    app: AppHandle,
+    state: State<'_, McpState>,
+    required: bool,
+) -> Result<McpStatus, String> {
+    update_listener(
+        &mut *state.0.lock().await,
+        &config_path(&app)?,
+        Some(ConfigChange::AuthorizationRequired(required)),
     )
     .await
 }
@@ -546,7 +622,7 @@ pub async fn mcp_write_file(
     )
     .decode_utf8()
     .map_err(message)?;
-    let path = local_path(&path, &["edigraph", "json", "3mf", "stl", "png", "pgm"])?;
+    let path = local_path(&path, &["edigraph", "json", "3mf", "stl", "png", "pgm", "jpg"])?;
     let InvokeBody::Raw(bytes) = request.body() else {
         return Err("Expected binary output.".into());
     };
