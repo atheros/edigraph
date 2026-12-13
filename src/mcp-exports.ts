@@ -1,5 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
+import { COLOR_DEPTH_LAYERS } from './core/color-depth.ts';
 import type { ProjectSnapshot } from './mcp-project.ts';
 import {
   DEFAULT_THREE_MF_PROFILE, listExportFeatures, THREE_MF_PROFILES, type ExportOptions,
@@ -45,15 +46,18 @@ export function registerExportTools(server: McpServer, access: ExportAccess) {
       outputPath: z.string().min(1).describe('Path to a new .3mf or .stl file.'),
       format: z.enum(['3mf', 'stl']),
       profile: z.enum(THREE_MF_PROFILES).optional().describe(`3MF only. Defaults to ${DEFAULT_THREE_MF_PROFILE}.`),
+      colorDepthLayers: z.literal(COLOR_DEPTH_LAYERS).optional()
+        .describe('Target thickness for one-layer top colors, measured in project voxel layers. Requires a 3MF material-parts profile and voxels.'),
       units: z.enum(STL_UNITS).optional().describe('Binary STL only. Defaults to mm.'),
       features: selection.optional(),
     }),
     annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: false },
-  }, async ({ projectPath, outputPath, format, profile, units, features }) => {
+  }, async ({ projectPath, outputPath, format, profile, colorDepthLayers, units, features }) => {
     if (format === '3mf' && units) throw new Error('Units are only configurable for binary STL.');
     if (format === 'stl' && profile) throw new Error('Profiles are only configurable for 3MF.');
+    if (format === 'stl' && colorDepthLayers !== undefined) throw new Error('Thin color depth requires 3MF.');
     if (!access.hasExtension(outputPath, format)) throw new Error(`Use a .${format} output path.`);
-    const options: ExportOptions = format === 'stl' ? { format, units, features } : { format, profile, features };
+    const options: ExportOptions = format === 'stl' ? { format, units, features } : { format, profile, colorDepthLayers, features };
     const { bytes, triangleCount } = await access.model(await access.snapshot(projectPath), options);
     const path = await access.write(outputPath, bytes);
     return {

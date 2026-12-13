@@ -1,4 +1,5 @@
 import createManifold, { type CrossSection, type Manifold, type ManifoldToplevel, type Vec2 } from 'manifold-3d';
+import type { ColorDepthLayers } from './color-depth.ts';
 import { featureOutlines, type KeychainCutThrough, type PrintFeature } from './features.ts';
 import { cellKey, colorAt, height, type Cell, type Color, type Profile } from './model.ts';
 
@@ -88,7 +89,7 @@ function readSolid(solid: Manifold) {
 }
 
 export async function buildPrintMesh(cells: readonly Cell[], profile: Profile, wasmUrl?: string, includeParts = false,
-  features: readonly PrintFeature[] = [], includeVoxels = true): Promise<PrintMesh> {
+  features: readonly PrintFeature[] = [], includeVoxels = true, colorDepthLayers?: ColorDepthLayers): Promise<PrintMesh> {
   if (!cells.length) throw new Error('Draw at least one voxel to export a model.');
   if (features.length && (!profile.baseEnabled || profile.baseThickness <= 0)) {
     throw new Error('Enable the base to print magnet pockets and keychain loops.');
@@ -96,6 +97,7 @@ export async function buildPrintMesh(cells: readonly Cell[], profile: Profile, w
   const { CrossSection, Manifold } = await loadGeometry(wasmUrl);
   const { pitch, layer } = profile;
   const baseHeight = profile.baseEnabled ? profile.baseThickness : 0;
+  const extraDepth = includeParts && includeVoxels && colorDepthLayers ? (colorDepthLayers - 1) * layer : 0;
   const events = new Set([0]);
   let minX = Infinity;
   let minY = Infinity;
@@ -119,6 +121,8 @@ export async function buildPrintMesh(cells: readonly Cell[], profile: Profile, w
   const bodies: Manifold[] = [];
   const colorsById = new Map<number, number>();
   const bodiesByColor = new Map<number, Manifold[]>();
+  const depthSlabs: { start: number; end: number; interior: CrossSection }[] = [];
+  const extensionsByColor = new Map<number, Manifold[]>();
   const origin: [number, number] = [minX * pitch, minY * pitch];
   let baseContours: Vec2[][] | undefined;
   const own = (section: CrossSection) => { sections.add(section); return section; };
@@ -126,6 +130,62 @@ export async function buildPrintMesh(cells: readonly Cell[], profile: Profile, w
 
   function offset(section: CrossSection, distance: number, join: 'Miter' | 'Round') {
     return own(section.offset(distance, join, 2, 24));
+  }
+
+  function rememberDepthSlab(section: CrossSection, start: number, end: number) {
+    if (!extraDepth) return;
+    const cutoff = end - extraDepth - layer;
+    while (depthSlabs[0] && depthSlabs[0].end <= cutoff) release(depthSlabs.shift()!.interior);
+    // Leave original material along the walls of the rounded relief, base, and cutouts.
+    depthSlabs.push({ start, end, interior: offset(section, -Math.min(layer, pitch / 4), 'Miter') });
+  }
+
+  function extendTopColors(printable: CrossSection, start: number, caps: Map<Color, Vec2[][]>) {
+    const bottom = start - extraDepth;
+    for (const [color, polygons] of caps) {
+      const rgb = Number.parseInt(color.slice(1), 16);
+      const extensions = extensionsByColor.get(rgb) ?? [];
+      extensionsByColor.set(rgb, extensions);
+      const cap = own(new CrossSection(polygons));
+      let footprint = own(cap.intersect(printable));
+      release(cap);
+      for (let i = depthSlabs.length - 1; i >= 0; i--) {
+        const slab = depthSlabs[i];
+        // Keep one layer of original material below each extension, including above pocket roofs.
+        const top = Math.min(start, slab.end + layer);
+        if (top <= bottom || footprint.isEmpty()) break;
+        const inside = own(footprint.intersect(slab.interior));
+        release(footprint);
+        footprint = inside;
+        const floor = Math.max(bottom, slab.start + layer);
+        if (top - floor <= 1e-8 || footprint.isEmpty()) continue;
+        const extrusion = footprint.extrude(top - floor);
+        try { extensions.push(extrusion.translate(0, 0, floor)); }
+        finally { extrusion.delete(); }
+      }
+      release(footprint);
+    }
+  }
+
+  function readParts() {
+    const parts: PrintPart[] = [];
+    for (const [color, members] of bodiesByColor) {
+      const part = Manifold.union(members);
+      try {
+        const cuts = [...extensionsByColor].flatMap(([ink, extensions]) => ink === color ? [] : extensions);
+        const fills = extensionsByColor.get(color) ?? [];
+        const cut = cuts.length ? Manifold.difference([part, ...cuts]) : part;
+        try {
+          const filled = fills.length ? Manifold.union([cut, ...fills]) : cut;
+          try {
+            if (cut !== part && filled.status() === 'NoError' && filled.isEmpty()) continue;
+            const { positions, indices } = readSolid(filled);
+            parts.push({ color, positions, indices });
+          } finally { if (filled !== cut) filled.delete(); }
+        } finally { if (cut !== part) cut.delete(); }
+      } finally { part.delete(); }
+    }
+    return parts;
   }
 
   function rounded(raw: CrossSection, outer: number, inner: number) {
@@ -232,6 +292,7 @@ export async function buildPrintMesh(cells: readonly Cell[], profile: Profile, w
         slab = cut;
       }
       addBody(slab, start, end, profile.baseColor);
+      rememberDepthSlab(slab, start, end);
       if (slab !== footprint) release(slab);
       start = end;
     }
@@ -244,6 +305,7 @@ export async function buildPrintMesh(cells: readonly Cell[], profile: Profile, w
     for (let slab = 0; slab + 1 < levels.length; slab++) {
       const z = levels[slab];
       const group = new Map<Color, Vec2[][]>();
+      const caps = new Map<Color, Vec2[][]>();
       const all: Vec2[][] = [];
       for (const [y, row] of rows) {
         let runStart = 0;
@@ -259,6 +321,11 @@ export async function buildPrintMesh(cells: readonly Cell[], profile: Profile, w
         };
         for (const cell of row) {
           const color = colorAt(cell.runs, z);
+          if (extraDepth && color && active.get(cellKey(cell.x, y)) === z + 1 && cell.runs.at(-1)?.count === 1) {
+            const polygons = caps.get(color) ?? [];
+            polygons.push(rectangle(cell.x - minX, y - minY, cell.x + 1 - minX, pitch));
+            caps.set(color, polygons);
+          }
           if (color && color === ink && cell.x === runEnd + 1) runEnd++;
           else {
             addRun();
@@ -292,6 +359,8 @@ export async function buildPrintMesh(cells: readonly Cell[], profile: Profile, w
       if (section.isEmpty()) throw new Error('The rounding settings remove an entire relief layer.');
       // Keep layer support and rounding based on the original artwork.
       const printable = reliefOpening ? own(section.subtract(reliefOpening)) : section;
+      if (caps.size) extendTopColors(printable, start, caps);
+      rememberDepthSlab(printable, start, end);
       if (group.size === 1) addBody(printable, start, end, group.keys().next().value!);
       else {
         let extras = own(printable.subtract(raw));
@@ -341,18 +410,13 @@ export async function buildPrintMesh(cells: readonly Cell[], profile: Profile, w
         colors.fill(color ?? 0, mesh.runIndex[i] / 3, mesh.runIndex[i + 1] / 3);
       }
       const { min, max } = solid.boundingBox();
-      const parts = includeParts ? [...bodiesByColor].map(([color, members]) => {
-        const part = Manifold.union(members);
-        try {
-          const { positions, indices } = readSolid(part);
-          return { color, positions, indices };
-        } finally { part.delete(); }
-      }) : undefined;
+      const parts = includeParts ? readParts() : undefined;
       return { positions, indices, colors, min, max, origin, triangleCount: colors.length, parts,
         backing: baseContours && { origin, contours: baseContours } };
     } finally { solid.delete(); }
   } finally {
     for (const section of sections) section.delete();
     for (const body of bodies) body.delete();
+    for (const extensions of extensionsByColor.values()) for (const extension of extensions) extension.delete();
   }
 }

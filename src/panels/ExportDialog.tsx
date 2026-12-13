@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { IconFileExport } from '@tabler/icons-react';
+import { COLOR_DEPTH_LAYERS, type ColorDepthLayers } from '../core/color-depth.ts';
 import {
   DEFAULT_THREE_MF_PROFILE, THREE_MF_PROFILES, type ExportFeatures, type ExportOptions, type ModelFormat, type ThreeMfProfile,
 } from '../exporters/export.ts';
@@ -49,6 +50,7 @@ export function ExportDialog({ format, features, onExport, onClose }: {
   const dialog = useRef<HTMLDialogElement>(null);
   const id = useId();
   const [profile, setProfile] = useState<ThreeMfProfile>(DEFAULT_THREE_MF_PROFILE);
+  const [colorDepthLayers, setColorDepthLayers] = useState<ColorDepthLayers>();
   const [units, setUnits] = useState<StlUnit>('mm');
   const [withBase, setWithBase] = useState(true);
   const [withVoxels, setWithVoxels] = useState(true);
@@ -58,6 +60,7 @@ export function ExportDialog({ format, features, onExport, onClose }: {
 
   const base = features.model.base && withBase;
   const voxels = features.model.voxels && withVoxels;
+  const showColorDepth = format === '3mf' && profile !== 'basic' && voxels;
   const showDependency = !base && Boolean(features.magnets.length || features.loops.length);
   let title = 'Export 3MF';
   let note = profiles[profile].note;
@@ -75,12 +78,29 @@ export function ExportDialog({ format, features, onExport, onClose }: {
       </select>
     </label>;
   }
+  let colorDepth = null;
+  if (showColorDepth) {
+    colorDepth = <div>
+      <label className="export-field export-color-depth">Thin color depth
+        <select value={colorDepthLayers ?? ''} aria-describedby={`${id}-color-depth`} onChange={event => {
+          const value = Number(event.currentTarget.value);
+          setColorDepthLayers(COLOR_DEPTH_LAYERS.find(layers => layers === value));
+        }}>
+          <option value="">Off</option>
+          {COLOR_DEPTH_LAYERS.map(layers => <option key={layers} value={layers}>Up to {layers} layers total</option>)}
+        </select>
+      </label>
+      <p className="export-setting-note" id={`${id}-color-depth`}>
+        Extends one-layer top colors into the material below where the added color stays hidden.
+      </p>
+    </div>;
+  }
 
   function submit() {
     if (!base && !voxels) return;
     const selection = { base, voxels, magnetIds: base ? magnetIds : [], loopIds: base ? loopIds : [] };
     if (format === 'stl') onExport({ format, units, features: selection });
-    else onExport({ format, profile, features: selection });
+    else onExport({ format, profile, colorDepthLayers: showColorDepth ? colorDepthLayers : undefined, features: selection });
     dialog.current?.close();
   }
 
@@ -92,6 +112,7 @@ export function ExportDialog({ format, features, onExport, onClose }: {
         {settings}
         <p className="export-setting-note" id={`${id}-setting`}>{note}</p>
       </div>
+      {colorDepth}
       <div>
         <h3 id={`${id}-features`}>Features to export</h3>
         <div className="export-features" role="group" aria-labelledby={`${id}-features`}>

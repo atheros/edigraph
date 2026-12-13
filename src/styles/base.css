@@ -180,6 +180,7 @@ label.color-chip { cursor: pointer; overflow: hidden; }
 .export-form h2 { display: flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 650; }
 .export-form h3 { margin: 0 0 6px; font-size: 13px; font-weight: 650; }
 .export-field { display: grid; grid-template-columns: 56px minmax(0, 1fr); align-items: center; gap: 8px; font-weight: 600; }
+.export-field.export-color-depth { grid-template-columns: max-content minmax(0, 1fr); }
 .export-field select, .export-field input {
   width: 100%; padding: 7px 10px; font-weight: 400;
   background: var(--pop-bg); border: 1px solid var(--pop-line); border-radius: var(--pop-radius);

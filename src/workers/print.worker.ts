@@ -46,7 +46,8 @@ self.onmessage = async ({ data }: MessageEvent<PrintRequest>) => {
     } else {
       const selection = prepareExport(Boolean(data.cells.length), data.profile, data.features, data.options);
       const mesh = await (selection.matchesPreview ? previewMesh(data)
-        : buildPrintMesh(data.cells, selection.profile, wasmUrl, selection.includeParts, selection.features, selection.voxels));
+        : buildPrintMesh(data.cells, selection.profile, wasmUrl, selection.includeParts, selection.features, selection.voxels,
+          selection.colorDepthLayers));
       const bytes = encodeExport(mesh, data.title, data.palette, data.options);
       self.postMessage({ kind: 'export', ticket: data.ticket, bytes, triangleCount: mesh.triangleCount } satisfies PrintReply,
         { transfer: [bytes.buffer] });

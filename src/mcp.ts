@@ -79,7 +79,8 @@ await serveStdio(() => {
     },
     async model({ project }, options) {
       const selected = prepareExport(Boolean(project.cells.length), project.profile, project.features ?? [], options);
-      const mesh = await buildPrintMesh(project.cells, selected.profile, undefined, selected.includeParts, selected.features, selected.voxels);
+      const mesh = await buildPrintMesh(project.cells, selected.profile, undefined, selected.includeParts, selected.features, selected.voxels,
+        selected.colorDepthLayers);
       const bytes = encodeExport(mesh, project.name, paletteEntries(project.palette, project.paletteNames), options);
       return { bytes, triangleCount: mesh.triangleCount };
     },

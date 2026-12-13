@@ -1,3 +1,4 @@
+import type { ColorDepthLayers } from '../core/color-depth.ts';
 import type { MagnetPocket, KeychainLoop, PrintFeature } from '../core/features.ts';
 import type { PaletteEntry, Profile } from '../core/model.ts';
 import type { PrintMesh } from '../core/print.ts';
@@ -12,7 +13,7 @@ export const DEFAULT_THREE_MF_PROFILE = 'multi-extruder';
 
 export type ExportSelection = { base?: boolean; voxels?: boolean; magnetIds?: string[]; loopIds?: string[] };
 export type ExportOptions = (
-  | { format: '3mf'; profile?: ThreeMfProfile }
+  | { format: '3mf'; profile?: ThreeMfProfile; colorDepthLayers?: ColorDepthLayers }
   | { format: 'stl'; units?: StlUnit }
 ) & { features?: ExportSelection };
 export type ModelFormat = ExportOptions['format'];
@@ -55,9 +56,13 @@ export function prepareExport(hasVoxels: boolean, profile: Profile, features: re
   const loopIds = selectIds(available.loops, options.features?.loopIds, 'keychain loop');
   const selected = base ? features.filter(feature => (feature.kind === 'magnet' ? magnetIds : loopIds).has(feature.id)) : [];
   const includeParts = options.format === '3mf' && (options.profile ?? DEFAULT_THREE_MF_PROFILE) !== 'basic';
+  const colorDepthLayers = options.format === '3mf' ? options.colorDepthLayers : undefined;
+  if (colorDepthLayers !== undefined && (!includeParts || !voxels)) {
+    throw new Error('Thin color depth requires voxels and a Multi Part or Multi Extruder 3MF profile.');
+  }
   return {
     profile: profile.baseEnabled === base ? profile : { ...profile, baseEnabled: base },
-    features: selected, voxels, includeParts,
+    features: selected, voxels, includeParts, colorDepthLayers,
     matchesPreview: !includeParts && voxels && base === profile.baseEnabled && selected.length === features.length,
   };
 }
