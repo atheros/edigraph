@@ -1,3 +1,5 @@
+import { useLanguage } from '../i18n/LanguageProvider.tsx';
+import type { Translate } from '../i18n/translate.ts';
 import { useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { IconArrowsLeftRight, IconPencil, IconPlus } from '@tabler/icons-react';
 import { IconButton } from '../components/IconButton.tsx';
@@ -33,30 +35,30 @@ function slotsOf(color: Color, slots: [Color, Color]) {
   return [1, 2].filter(slot => slots[slot - 1] === color);
 }
 
-function swatchLabel(name: string, assigned: number[]) {
-  let label = name;
-  if (assigned.length) label += `, assigned to color ${assigned.join(' and ')}`;
-  return `${label}. Left click: color 1, right click: color 2`;
+function swatchLabel(t: Translate, name: string, assigned: string) {
+  const label = assigned ? t('palette.assigned', { name, slots: assigned }) : name;
+  return t('palette.pickHint', { name: label });
 }
 
 /** One of the two active color slots. In RGB mode it opens a color picker. */
 function ColorChip({ slot, color, name, rgb, onSlot, onEdit }: {
   slot: number; color: Color; name?: string; rgb: boolean; onSlot: PaletteProps['onSlot']; onEdit?: () => void;
 }) {
+  const { t } = useLanguage();
   const style = { background: color, color: readableInk(color) };
-  const mouse = slot === 1 ? 'left' : 'right';
+  const slotLabel = slot === 1 ? t('palette.leftSlot') : t('palette.rightSlot');
   if (onEdit) {
     return <button className={`color-chip slot-${slot} color-chip-edit`} style={style} title={name}
-      aria-label={`Edit ${name}`} aria-haspopup="dialog" onClick={onEdit}>
+      aria-label={t('palette.edit', { name: name ?? hexLabel(color) })} aria-haspopup="dialog" onClick={onEdit}>
       {slot}<IconPencil className="color-chip-pencil" size={13} aria-hidden="true" />
     </button>;
   }
   if (!rgb) {
     return <span className={`color-chip slot-${slot}`} style={style} role="img" title={name}
-      aria-label={`Color ${slot}, ${mouse} mouse: ${name ?? hexLabel(color)}`}>{slot}</span>;
+      aria-label={t('palette.slotColor', { slot: slotLabel, color: name ?? hexLabel(color) })}>{slot}</span>;
   }
-  return <label className={`color-chip slot-${slot}`} style={style} title={`Color ${slot} (${mouse} mouse)`}>{slot}
-    <input type="color" aria-label={`Color ${slot}, ${mouse} mouse`} value={color}
+  return <label className={`color-chip slot-${slot}`} style={style} title={slotLabel}>{slot}
+    <input type="color" aria-label={slotLabel} value={color}
       onChange={event => onSlot(slot - 1, event.target.value as Color)} /></label>;
 }
 
@@ -73,14 +75,16 @@ function ColorPair({ slots, palette, rgb, onSlot, onEdit }: Pick<PaletteProps, '
 }
 
 function SwapButton({ onSwap }: { onSwap: () => void }) {
-  return <button className="swap-button" title="Swap colors (X)" aria-label="Swap colors (X)" onClick={onSwap}>
+  const { t } = useLanguage();
+  return <button className="swap-button" title={t('palette.swap')} aria-label={t('palette.swap')} onClick={onSwap}>
     <IconArrowsLeftRight size={15} /></button>;
 }
 
 function AddColor({ onAdd, label }: { onAdd: () => void; label?: string }) {
+  const { t } = useLanguage();
   let text = null;
   if (label) text = <span className="swatch-row-name">{label}</span>;
-  return <button className="swatch-add" title="Add palette color" aria-label="Add palette color" aria-haspopup="dialog"
+  return <button className="swatch-add" title={t('palette.add')} aria-label={t('palette.add')} aria-haspopup="dialog"
     onClick={onAdd}><span className="swatch-add-box"><IconPlus size={13} /></span>{text}</button>;
 }
 
@@ -88,24 +92,25 @@ function ColorDialog({ entry, palette, onSave, onDelete, onClose }: {
   entry?: PaletteEntry; palette: readonly PaletteEntry[]; onSave: (entry: PaletteEntry) => void;
   onDelete: PaletteProps['onDeleteColor']; onClose: () => void;
 }) {
+  const { t } = useLanguage();
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
   const [color, setColor] = useState<Color>(entry?.color ?? '#7c62df');
   const [name, setName] = useState(entry?.name ?? '');
   useLayoutEffect(() => { ref.current?.showModal(); }, []);
   const duplicate = palette.find(item => item.color === color && item.color !== entry?.color);
-  let title = 'Add palette color';
-  let submit = 'Add';
-  let placeholder = 'Optional';
+  let title = t('palette.add');
+  let submit = t('common.add');
+  let placeholder = t('common.optional');
   let deleteButton = null;
   if (entry) {
-    title = 'Edit palette color';
-    submit = 'Save';
+    title = t('palette.editTitle');
+    submit = t('common.save');
     placeholder = '';
     deleteButton = <button type="button" className="palette-color-delete" onClick={() => {
       onDelete(entry.color);
       ref.current?.close();
-    }}>Delete color</button>;
+    }}>{t('palette.delete')}</button>;
   }
 
   return <dialog ref={ref} className="popover palette-color-dialog" aria-labelledby={id} onClose={onClose}
@@ -117,14 +122,14 @@ function ColorDialog({ entry, palette, onSave, onDelete, onClose }: {
       ref.current?.close();
     }}>
       <h2 id={id}>{title}</h2>
-      <label>Name <input type="text" placeholder={placeholder} required={Boolean(entry)} value={name}
+      <label>{t('common.name')} <input type="text" placeholder={placeholder} required={Boolean(entry)} value={name}
         onChange={event => setName(event.target.value)} /></label>
-      <label>Color <input type="color" value={color} onInput={event => setColor(event.currentTarget.value as Color)} /></label>
-      {duplicate && <p className="palette-color-error" role="status">{duplicate.name} already uses this color.</p>}
-      {entry && <p className="palette-color-delete-note">Deleting this color removes all its voxels.</p>}
+      <label>{t('common.color')} <input type="color" value={color} onInput={event => setColor(event.currentTarget.value as Color)} /></label>
+      {duplicate && <p className="palette-color-error" role="status">{t('palette.duplicate', { name: duplicate.name })}</p>}
+      {entry && <p className="palette-color-delete-note">{t('palette.deleteHint')}</p>}
       <div className="palette-color-actions">
         {deleteButton}
-        <button type="button" onClick={() => ref.current?.close()}>Cancel</button>
+        <button type="button" onClick={() => ref.current?.close()}>{t('common.cancel')}</button>
         <button type="submit" disabled={Boolean(duplicate || (entry && !name.trim()))}>{submit}</button>
       </div>
     </form>
@@ -140,11 +145,12 @@ function pickHandlers(color: Color, onSlot: PaletteProps['onSlot']) {
 
 /** Darkroom and Arcade: square swatches, with rings for the assigned slots. */
 function SwatchGrid({ palette, slots, onSlot, onAdd }: PaletteProps & Pick<PaletteActions, 'onAdd'>) {
-  return <div className="swatches" role="group" aria-label="Palette colors">
+  const { t, list } = useLanguage();
+  return <div className="swatches" role="group" aria-label={t('palette.colors')}>
     {palette.map(({ color, name }) => {
       const assigned = slotsOf(color, slots);
       const className = ['swatch', ...assigned.map(slot => `slot-${slot}`)].join(' ');
-      return <button key={color} className={className} aria-label={swatchLabel(name, assigned)}
+      return <button key={color} className={className} aria-label={swatchLabel(t, name, list(assigned.map(String)))}
         title={name} style={{ background: color }} {...pickHandlers(color, onSlot)}>
         {assigned.length > 0 && <SlotBadges assigned={assigned} />}
       </button>;
@@ -161,38 +167,41 @@ function SlotBadges({ assigned }: { assigned: number[] }) {
 
 /** Workshop: a ruled list with a name, slot badges, and an edit button per color. */
 function SwatchRows({ palette, slots, onSlot, onAdd, onEdit }: PaletteProps & PaletteActions) {
-  return <div className="swatch-rows" role="group" aria-label="Palette colors">
+  const { t, list } = useLanguage();
+  return <div className="swatch-rows" role="group" aria-label={t('palette.colors')}>
     {palette.map(entry => {
       const { color, name } = entry;
       const assigned = slotsOf(color, slots);
       return <div key={color} className="swatch-row-editable">
-        <button className="swatch-row" aria-label={swatchLabel(name, assigned)} title={name} {...pickHandlers(color, onSlot)}>
+        <button className="swatch-row" aria-label={swatchLabel(t, name, list(assigned.map(String)))} title={name} {...pickHandlers(color, onSlot)}>
           <span className="swatch-chip" style={{ background: color }} /><span className="swatch-row-name">{name}</span>
           <SlotBadges assigned={assigned} />
         </button>
-        <IconButton label={`Edit ${name}`} onClick={() => onEdit(entry)}><IconPencil size={15} /></IconButton>
+        <IconButton label={t('palette.edit', { name })} onClick={() => onEdit(entry)}><IconPencil size={15} /></IconButton>
       </div>;
     })}
-    <AddColor onAdd={onAdd} label="Add color" />
+    <AddColor onAdd={onAdd} label={t('palette.addShort')} />
   </div>;
 }
 
 /** Workshop in RGB mode: one row per slot, each opening a color picker. */
 function SlotRows({ slots, onSlot }: PaletteProps) {
+  const { t } = useLanguage();
   return <div className="swatch-rows">{slots.map((color, index) =>
     <label key={index} className="swatch-row">
       <span className="swatch-chip" style={{ background: color }} /><span className="swatch-row-name">{hexLabel(color)}</span>
       <SlotBadges assigned={[index + 1]} />
-      <input type="color" aria-label={`Color ${index + 1}`} value={color} onChange={event => onSlot(index, event.target.value as Color)} />
+      <input type="color" aria-label={t('palette.slot', { index: index + 1 })} value={color} onChange={event => onSlot(index, event.target.value as Color)} />
     </label>)}</div>;
 }
 
 export function Palette(props: PaletteProps) {
+  const { t } = useLanguage();
   const theme = useTheme();
   const [editing, setEditing] = useState<PaletteEntry | 'add'>();
   const indexed = props.colorMode === 'indexed';
-  let title = 'Colors';
-  if (indexed) title = 'Palette';
+  let title = t('palette.colorsRgb');
+  if (indexed) title = t('palette.title');
   const actions: PaletteActions = { onAdd: () => setEditing('add'), onEdit: setEditing };
   let dialog = null;
   if (editing) {

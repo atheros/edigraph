@@ -1,3 +1,4 @@
+import { diagnostic, diagnosticMessages, DiagnosticError, formatTemplate, type Diagnostic } from '../core/diagnostics.ts';
 import { zlibSync } from 'fflate';
 import { height, type Cell, type Color } from '../core/model.ts';
 
@@ -45,24 +46,29 @@ export function inspectImageMap(cells: readonly Cell[]) {
 
 export type ImageMapInfo = ReturnType<typeof inspectImageMap>;
 
-export function imageExportProblem(info: ImageMapInfo, format: DesktopImageFormat): string | undefined {
-  if (!info.width) return 'Draw at least one voxel to export a map.';
+export function imageExportIssue(info: ImageMapInfo, format: DesktopImageFormat): Diagnostic | undefined {
+  if (!info.width) return diagnostic('diagnostic.imageEmpty');
   if (format === 'indexed-png' && info.colors.size + Number(info.background) > MAX_PALETTE_ENTRIES) {
-    const background = info.background ? ' plus a transparent background' : '';
-    return `This map uses ${info.colors.size} visible colors${background}. Indexed PNG supports 256 palette entries. Choose RGBA PNG to keep every color.`;
+    const key = info.background ? 'diagnostic.imageIndexedBackgroundLimit' : 'diagnostic.imageIndexedLimit';
+    return diagnostic(key, { count: info.colors.size });
   }
   if (format === 'gray8-png' && info.maxHeight > 255) {
-    return `The tallest column is ${info.maxHeight} voxels. 8-bit PNG supports heights up to 255. Choose a 16-bit format to keep every height.`;
+    return diagnostic('diagnostic.imageGray8Limit', { height: info.maxHeight });
   }
   if ((format === 'gray16-png' || format === 'gray16-pgm') && info.maxHeight > 65535) {
-    return `The tallest column is ${info.maxHeight} voxels. 16-bit height maps support heights up to 65,535.`;
+    return diagnostic('diagnostic.imageGray16Limit', { height: info.maxHeight });
   }
   if (rowStride(info.width, format) * info.rows > MAX_RASTER_BYTES) {
-    return `This ${info.width} × ${info.rows} map exceeds Edigraph’s 64 MiB limit for the uncompressed raster at this bit depth.`;
+    return diagnostic('diagnostic.imageRasterLimit', { width: info.width, height: info.rows });
   }
   if (IMAGE_FORMATS[format].extension === 'jpg' && Math.max(info.width, info.rows) > 16384) {
-    return 'JPEG maps support up to 16,384 pixels per side. Choose PNG or PGM for a larger map.';
+    return diagnostic('diagnostic.imageJpegLimit');
   }
+}
+
+export function imageExportProblem(info: ImageMapInfo, format: DesktopImageFormat): string | undefined {
+  const issue = imageExportIssue(info, format);
+  if (issue) return formatTemplate(diagnosticMessages[issue.key], issue.values, String);
 }
 
 function rowStride(width: number, format: DesktopImageFormat) {
@@ -192,10 +198,10 @@ export async function encodeJpegMap(cells: readonly Cell[], format: MapJpegForma
   const { width, height, data } = jpegMapRaster(cells, format);
   const canvas = new OffscreenCanvas(width, height);
   const context = canvas.getContext('2d');
-  if (!context) throw new Error('Could not create the JPEG image.');
+  if (!context) throw new DiagnosticError('diagnostic.imageCreateJpeg');
   context.putImageData(new ImageData(new Uint8ClampedArray(data.buffer), width, height), 0, 0);
   const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.95 });
-  if (blob.type !== 'image/jpeg') throw new Error('JPEG encoding is unavailable.');
+  if (blob.type !== 'image/jpeg') throw new DiagnosticError('diagnostic.imageEncodeJpeg');
   return new Uint8Array(await blob.arrayBuffer());
 }
 

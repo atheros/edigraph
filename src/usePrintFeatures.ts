@@ -15,7 +15,7 @@ export function usePrintFeatures({ model, tool, profile, bounds, onEdit }: {
   const markers = useMemo(() => draft ? features.map(feature => feature.id === draft.id ? draft : feature) : features, [draft, features]);
   const selected = features.find(feature => feature.id === selectedId);
   const available = Boolean(bounds) && profile.baseEnabled;
-  const unavailableHint = bounds ? 'Enable the base in the print profile.' : 'Draw a voxel to create a base.';
+  const unavailableHint = bounds ? 'feature.enableBase' as const : 'feature.drawBase' as const;
 
   function reset() {
     setSelectedId(undefined);

@@ -1,5 +1,7 @@
+import { useLanguage } from '../i18n/LanguageProvider.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { IconFileExport } from '@tabler/icons-react';
+import type { SimpleMessageKey } from '../i18n/translate.ts';
 import { useDismiss } from '../components/useDismiss.ts';
 import type { PrintMesh } from '../core/print.ts';
 import type { ExportFeatures, ExportOptions, ModelFormat } from '../exporters/export.ts';
@@ -19,15 +21,16 @@ export type ExportMenuProps = {
   inspectImage: () => { info: ImageMapInfo; indexed: boolean };
 };
 
-const formats: { id: ExportTarget; name: string; note: string }[] = [
-  { id: '3mf', name: '3MF', note: 'Basic, multi-part, or multi-extruder' },
-  { id: 'stl', name: 'Binary STL', note: 'Millimeters or inches' },
-  { id: '3d-preview', name: '3D preview', note: 'Frame a PNG or JPEG image' },
-  { id: 'color-map', name: 'Color map', note: 'PNG or JPEG' },
-  { id: 'height-map', name: 'Height map', note: 'Grayscale PNG, JPEG, or PGM' },
+const formats: { id: ExportTarget; name: SimpleMessageKey; note: SimpleMessageKey }[] = [
+  { id: '3mf', name: 'export.3mf', note: 'export.3mfNote' },
+  { id: 'stl', name: 'export.stl', note: 'export.stlNote' },
+  { id: '3d-preview', name: 'export.preview', note: 'export.previewNote' },
+  { id: 'color-map', name: 'export.colorMap', note: 'export.colorMapNote' },
+  { id: 'height-map', name: 'export.heightMap', note: 'export.heightMapNote' },
 ];
 
 export function ExportMenu({ features, exporting, onExport, inspectImage, previewMesh, previewError, onExportPreview }: ExportMenuProps) {
+  const { t } = useLanguage();
   const disabled = !features.model.voxels;
   const [open, setOpen] = useState(false);
   const [dialogFormat, setDialogFormat] = useState<ExportTarget>();
@@ -47,8 +50,8 @@ export function ExportMenu({ features, exporting, onExport, inspectImage, previe
   }, [disabled, exporting, dialogFormat]);
   useEffect(() => { if (open) first.current?.focus(); }, [open]);
 
-  let label = 'Export';
-  if (exporting) label = 'Exporting…';
+  let label = t('common.export');
+  if (exporting) label = t('export.busy');
   let menu = null;
   if (open) {
     menu = <div className="popover export-menu" role="menu">{formats.map((format, index) => {
@@ -56,7 +59,7 @@ export function ExportMenu({ features, exporting, onExport, inspectImage, previe
       if (index === 0) ref = first;
       return <button key={format.id} ref={ref} role="menuitem" aria-haspopup="dialog"
         onClick={() => { setOpen(false); setDialogFormat(format.id); }}>
-        <strong>{format.name}</strong><span>{format.note}</span></button>;
+        <strong>{t(format.name)}</strong><span>{t(format.note)}</span></button>;
     })}</div>;
   }
   function closeDialog() {
@@ -73,7 +76,7 @@ export function ExportMenu({ features, exporting, onExport, inspectImage, previe
   }
   return <div className="menu-control export-control" ref={control}>
     <button ref={trigger} className="export-button" onClick={() => setOpen(value => !value)} disabled={disabled || exporting}
-      aria-expanded={open} aria-haspopup="menu" title="Export (Ctrl+E)">
+      aria-expanded={open} aria-haspopup="menu" title={t('export.shortcut')}>
       <IconFileExport size={17} /><span className="export-label">{label}</span><kbd>Ctrl E</kbd></button>
     {menu}
     {dialog}

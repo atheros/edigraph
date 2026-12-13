@@ -1,3 +1,4 @@
+import { useLanguage } from '../i18n/LanguageProvider.tsx';
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import { IconClock, IconFile, IconFilePlus, IconFolderOpen, IconLayoutGrid, IconX } from '@tabler/icons-react';
 import { blankProject, exampleProjects } from '../core/example-projects.ts';
@@ -7,12 +8,12 @@ import type { RecentProject } from '../recentProjects.ts';
 import { ProjectDialog } from '../components/ProjectDialog.tsx';
 
 const tabs = [
-  { id: 'recent', label: 'Recent', Icon: IconClock },
-  { id: 'examples', label: 'Examples', Icon: IconLayoutGrid },
+  { id: 'recent', label: 'picker.recent', Icon: IconClock },
+  { id: 'examples', label: 'picker.examples', Icon: IconLayoutGrid },
 ] as const;
 type PickerTab = typeof tabs[number]['id'];
 
-let examples: { project: Project; description: string; thumbnail?: string }[] | undefined;
+let examples: (ReturnType<typeof exampleProjects>[number] & { thumbnail?: string })[] | undefined;
 function exampleTiles() {
   examples ??= exampleProjects().map(example => ({ ...example, thumbnail: projectThumbnail(example.project.cells) }));
   return examples;
@@ -39,9 +40,15 @@ export function ModelPicker({ recent, busy, error, onChoose, onRecent, onBrowse,
   recent: RecentProject[]; busy: boolean; error: string; onChoose: (project: Project) => void;
   onRecent: (entry: RecentProject) => void; onBrowse: () => void; onDismiss?: () => void;
 }) {
+  const { t } = useLanguage();
   const id = useId();
   const [tab, setTab] = useState<PickerTab>(() => recent.length ? 'recent' : 'examples');
   const tablist = useRef<HTMLDivElement>(null);
+
+  function startFresh() {
+    const project = blankProject();
+    onChoose({ ...project, name: t('project.untitled'), profile: { ...project.profile, name: t('profile.defaultName') } });
+  }
 
   function onTabKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     let next: PickerTab;
@@ -60,34 +67,37 @@ export function ModelPicker({ recent, busy, error, onChoose, onRecent, onBrowse,
   let close = null;
   let dismiss: (() => void) | undefined;
   if (!busy) dismiss = onDismiss;
-  if (onDismiss) close = <button type="button" className="settings-close" aria-label="Close model picker"
+  if (onDismiss) close = <button type="button" className="settings-close" aria-label={t('picker.close')}
     disabled={busy} onClick={onDismiss}><IconX size={20} aria-hidden="true" /></button>;
   let tiles;
   if (tab === 'recent') {
     tiles = recent.map(entry => <ModelTile key={entry.id} title={entry.name} detail={entry.filename}
       thumbnail={entry.thumbnail} busy={busy} onClick={() => onRecent(entry)} />);
   } else {
-    tiles = exampleTiles().map(({ project, description, thumbnail }) => <ModelTile key={project.name} title={project.name}
-      detail={description} thumbnail={thumbnail} busy={busy} onClick={() => onChoose(project)} />);
+    tiles = exampleTiles().map(({ id, project, thumbnail }) => {
+      const title = t(`example.${id}.title`);
+      return <ModelTile key={id} title={title} detail={t(`example.${id}.description`)} thumbnail={thumbnail}
+        busy={busy} onClick={() => onChoose({ ...project, name: title })} />;
+    });
   }
 
   return <ProjectDialog className="model-picker" title={id} description={`${id}-description`}
     onDismiss={dismiss}>
     <header className="project-dialog-heading model-picker-heading">
       <div>
-        <h2 id={id} tabIndex={-1} data-dialog-focus>New model</h2>
-        <p id={`${id}-description`}>Choose a starting point for your project.</p>
+        <h2 id={id} tabIndex={-1} data-dialog-focus>{t('picker.title')}</h2>
+        <p id={`${id}-description`}>{t('picker.description')}</p>
       </div>
       {close}
     </header>
-    <div ref={tablist} className="settings-tabs model-picker-tabs" role="tablist" aria-label="Model sources"
+    <div ref={tablist} className="settings-tabs model-picker-tabs" role="tablist" aria-label={t('picker.sources')}
       onKeyDown={onTabKeyDown}>
       {tabs.map(({ id: value, label, Icon }) => {
         const selected = tab === value;
         const tabIndex = selected ? 0 : -1;
         return <button key={value} type="button" role="tab" id={`${id}-${value}-tab`} data-model-tab={value}
           aria-selected={selected} aria-controls={`${id}-${value}-panel`} tabIndex={tabIndex} onClick={() => setTab(value)}>
-          <Icon size={16} aria-hidden="true" />{label}
+          <Icon size={16} aria-hidden="true" />{t(label)}
         </button>;
       })}
     </div>
@@ -97,17 +107,17 @@ export function ModelPicker({ recent, busy, error, onChoose, onRecent, onBrowse,
         id={`${id}-${value}-panel`} aria-labelledby={`${id}-${value}-tab`}>
         {active && <>
           <div className="model-tiles">
-            <ModelTile title="Start fresh" detail="Empty model" fresh busy={busy} onClick={() => onChoose(blankProject())} />
+            <ModelTile title={t('picker.fresh')} detail={t('picker.empty')} fresh busy={busy} onClick={startFresh} />
             {tiles}
           </div>
-          {tab === 'recent' && !recent.length && <p className="model-picker-empty">Projects you open or save will appear here.</p>}
+          {tab === 'recent' && !recent.length && <p className="model-picker-empty">{t('picker.noRecent')}</p>}
         </>}
       </section>;
     })}
     <footer className="project-dialog-footer model-picker-footer">
       <p role="status" title={error}>{error}</p>
       <button type="button" className="project-button" onClick={onBrowse} disabled={busy}>
-        <IconFolderOpen size={17} aria-hidden="true" /> Open project…
+        <IconFolderOpen size={17} aria-hidden="true" /> {t('project.open')}
       </button>
     </footer>
   </ProjectDialog>;

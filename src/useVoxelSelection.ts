@@ -15,7 +15,7 @@ export function useVoxelSelection({ model, tool, onMove, onEdit, onPaste, onErro
   onMove: () => void;
   onEdit: (chunks: Set<string>, placed?: readonly VoxelSpan[]) => void;
   onPaste: (spans: readonly VoxelSpan[]) => void;
-  onError: (message: string) => void;
+  onError: () => void;
 }) {
   const [depth, setDepth] = useState<SelectionDepth>({ all: false, layers: 1 });
   const [selected, setSelected] = useState(empty);
@@ -73,7 +73,7 @@ export function useVoxelSelection({ model, tool, onMove, onEdit, onPaste, onErro
   function translate(offset: Point, paste: boolean) {
     const changed = model.editSelection(spans, { remove: !paste, offset });
     if (!changed) {
-      onError('The selection does not fit at this position.');
+      onError();
       return;
     }
     const placed = offsetSelection(spans, offset);

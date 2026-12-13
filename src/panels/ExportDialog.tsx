@@ -1,23 +1,26 @@
+import { useLanguage } from '../i18n/LanguageProvider.tsx';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { IconFileExport } from '@tabler/icons-react';
+import type { SimpleMessageKey } from '../i18n/translate.ts';
 import { COLOR_DEPTH_LAYERS, type ColorDepthLayers } from '../core/color-depth.ts';
 import {
   DEFAULT_THREE_MF_PROFILE, THREE_MF_PROFILES, type ExportFeatures, type ExportOptions, type ModelFormat, type ThreeMfProfile,
 } from '../exporters/export.ts';
 import { STL_UNITS, type StlUnit } from '../exporters/stl.ts';
 
-const profiles: Record<ThreeMfProfile, { label: string; note: string }> = {
-  basic: { label: 'Basic 3MF', note: 'One model with colors on its faces.' },
-  'multi-part': { label: 'Multi Part 3MF', note: 'Named parts by color for manual filament assignment.' },
-  'multi-extruder': { label: 'Multi Extruder 3MF', note: 'Parts with filament colors already assigned.' },
+const profiles: Record<ThreeMfProfile, { label: SimpleMessageKey; note: SimpleMessageKey }> = {
+  basic: { label: 'export.basic3mf', note: 'export.basic3mfNote' },
+  'multi-part': { label: 'export.multiPart', note: 'export.multiPartNote' },
+  'multi-extruder': { label: 'export.multiExtruder', note: 'export.multiExtruderNote' },
 };
-const unitLabels: Record<StlUnit, string> = { mm: 'Millimeters (mm)', in: 'Inches (in)' };
+const unitLabels: Record<StlUnit, SimpleMessageKey> = { mm: 'export.mm', in: 'export.inches' };
 
-type FeatureItem = { id: string; label: string };
+type FeatureItem = { id: string };
 
-function FeatureGroup({ label, items, selected, disabled, onChange }: {
-  label: string; items: readonly FeatureItem[]; selected: readonly string[]; disabled?: boolean; onChange: (ids: string[]) => void;
+function FeatureGroup({ label, itemKey, items, selected, disabled, onChange }: {
+  label: string; itemKey: 'feature.magnetNumber' | 'feature.loopNumber'; items: readonly FeatureItem[]; selected: readonly string[]; disabled?: boolean; onChange: (ids: string[]) => void;
 }) {
+  const { t } = useLanguage();
   if (!items.length) return null;
   const selection = new Set(disabled ? [] : selected);
   const all = items.every(item => selection.has(item.id));
@@ -32,13 +35,13 @@ function FeatureGroup({ label, items, selected, disabled, onChange }: {
       {label}
     </label>
     <div className="export-feature-items">
-      {items.map(item => <label key={item.id}>
+      {items.map((item, index) => <label key={item.id}>
         <input type="checkbox" checked={selection.has(item.id)} onChange={event => {
           if (event.currentTarget.checked) selection.add(item.id);
           else selection.delete(item.id);
           onChange([...selection]);
         }} />
-        {item.label}
+        {t(itemKey, { index: index + 1 })}
       </label>)}
     </div>
   </fieldset>;
@@ -47,6 +50,7 @@ function FeatureGroup({ label, items, selected, disabled, onChange }: {
 export function ExportDialog({ format, features, onExport, onClose }: {
   format: ModelFormat; features: ExportFeatures; onExport: (options: ExportOptions) => void; onClose: () => void;
 }) {
+  const { t } = useLanguage();
   const dialog = useRef<HTMLDialogElement>(null);
   const id = useId();
   const [profile, setProfile] = useState<ThreeMfProfile>(DEFAULT_THREE_MF_PROFILE);
@@ -62,36 +66,36 @@ export function ExportDialog({ format, features, onExport, onClose }: {
   const voxels = features.model.voxels && withVoxels;
   const showColorDepth = format === '3mf' && profile !== 'basic' && voxels;
   const showDependency = !base && Boolean(features.magnets.length || features.loops.length);
-  let title = 'Export 3MF';
-  let note = profiles[profile].note;
-  let settings = <label className="export-field">Profile
+  let title = t('export.title3mf');
+  let note = t(profiles[profile].note);
+  let settings = <label className="export-field">{t('export.profile')}
     <select value={profile} aria-describedby={`${id}-setting`} onChange={event => setProfile(event.currentTarget.value as ThreeMfProfile)}>
-      {THREE_MF_PROFILES.map(value => <option key={value} value={value}>{profiles[value].label}</option>)}
+      {THREE_MF_PROFILES.map(value => <option key={value} value={value}>{t(profiles[value].label)}</option>)}
     </select>
   </label>;
   if (format === 'stl') {
-    title = 'Export binary STL';
-    note = 'Choose the same units when importing the STL.';
-    settings = <label className="export-field">Units
+    title = t('export.titleStl');
+    note = t('export.stlUnitsNote');
+    settings = <label className="export-field">{t('export.units')}
       <select value={units} aria-describedby={`${id}-setting`} onChange={event => setUnits(event.currentTarget.value as StlUnit)}>
-        {STL_UNITS.map(value => <option key={value} value={value}>{unitLabels[value]}</option>)}
+        {STL_UNITS.map(value => <option key={value} value={value}>{t(unitLabels[value])}</option>)}
       </select>
     </label>;
   }
   let colorDepth = null;
   if (showColorDepth) {
     colorDepth = <div>
-      <label className="export-field export-color-depth">Thin color depth
+      <label className="export-field export-color-depth">{t('export.colorDepth')}
         <select value={colorDepthLayers ?? ''} aria-describedby={`${id}-color-depth`} onChange={event => {
           const value = Number(event.currentTarget.value);
           setColorDepthLayers(COLOR_DEPTH_LAYERS.find(layers => layers === value));
         }}>
-          <option value="">Off</option>
-          {COLOR_DEPTH_LAYERS.map(layers => <option key={layers} value={layers}>Up to {layers} layers total</option>)}
+          <option value="">{t('common.off')}</option>
+          {COLOR_DEPTH_LAYERS.map(layers => <option key={layers} value={layers}>{t('export.layerLimit', { count: layers })}</option>)}
         </select>
       </label>
       <p className="export-setting-note" id={`${id}-color-depth`}>
-        Extends one-layer top colors into the material below where the added color stays hidden.
+        {t('export.colorDepthNote')}
       </p>
     </div>;
   }
@@ -114,25 +118,25 @@ export function ExportDialog({ format, features, onExport, onClose }: {
       </div>
       {colorDepth}
       <div>
-        <h3 id={`${id}-features`}>Features to export</h3>
+        <h3 id={`${id}-features`}>{t('export.features')}</h3>
         <div className="export-features" role="group" aria-labelledby={`${id}-features`}>
           <fieldset className="export-feature-group">
-            <legend>Model</legend>
+            <legend>{t('export.model')}</legend>
             <div className="export-feature-items">
               {features.model.base && <label><input type="checkbox" checked={base}
-                onChange={event => setWithBase(event.currentTarget.checked)} />Base</label>}
+                onChange={event => setWithBase(event.currentTarget.checked)} />{t('common.base')}</label>}
               <label><input type="checkbox" checked={voxels} disabled={!features.model.voxels}
-                onChange={event => setWithVoxels(event.currentTarget.checked)} />Voxels</label>
+                onChange={event => setWithVoxels(event.currentTarget.checked)} />{t('export.voxels')}</label>
             </div>
           </fieldset>
-          <FeatureGroup label="Magnet holes" items={features.magnets} selected={magnetIds} disabled={!base} onChange={setMagnetIds} />
-          <FeatureGroup label="Keychain loops" items={features.loops} selected={loopIds} disabled={!base} onChange={setLoopIds} />
+          <FeatureGroup label={t('export.magnets')} itemKey="feature.magnetNumber" items={features.magnets} selected={magnetIds} disabled={!base} onChange={setMagnetIds} />
+          <FeatureGroup label={t('export.loops')} itemKey="feature.loopNumber" items={features.loops} selected={loopIds} disabled={!base} onChange={setLoopIds} />
         </div>
-        {showDependency && <p className="export-setting-note" role="status">Magnet holes and keychain loops require the base.</p>}
+        {showDependency && <p className="export-setting-note" role="status">{t('export.requiresBase')}</p>}
       </div>
       <div className="export-dialog-actions">
-        <button type="button" onClick={() => dialog.current?.close()}>Cancel</button>
-        <button type="submit" disabled={!base && !voxels}>Export</button>
+        <button type="button" onClick={() => dialog.current?.close()}>{t('common.cancel')}</button>
+        <button type="submit" disabled={!base && !voxels}>{t('common.export')}</button>
       </div>
     </form>
   </dialog>;

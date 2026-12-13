@@ -1,3 +1,4 @@
+import { DiagnosticError } from '../core/diagnostics.ts';
 import { Box3, Mesh, MOUSE, OrthographicCamera, Scene, Vector3, WebGLRenderer } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { PrintMesh } from '../core/print.ts';
@@ -86,14 +87,14 @@ export function createCaptureView(canvas: HTMLCanvasElement, guide: HTMLElement,
     try {
       renderer.setSize(width, height, false);
       if (gl.drawingBufferWidth !== width || gl.drawingBufferHeight !== height || gl.isContextLost()) {
-        throw new Error('This device could not render the requested image size. Try a smaller resolution.');
+        throw new DiagnosticError('diagnostic.previewRender');
       }
       setProjection(span * Math.max(1, aspect), span * Math.max(1, 1 / aspect));
       renderer.render(scene, camera);
       // toBlob snapshots the rendered frame before the interactive buffer is restored.
       return new Promise<Blob>((resolve, reject) => canvas.toBlob(blob => {
         if (blob?.type === format) resolve(blob);
-        else reject(new Error('Could not encode the 3D preview image.'));
+        else reject(new DiagnosticError('diagnostic.previewEncode'));
       }, format, 0.95));
     } finally { resizePreview(); }
   }

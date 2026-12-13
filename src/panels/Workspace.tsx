@@ -1,3 +1,4 @@
+import { useLanguage } from '../i18n/LanguageProvider.tsx';
 import { useState, type ReactNode } from 'react';
 import { IconGrid3x3, IconView360, IconZoomScan } from '@tabler/icons-react';
 import { IconButton } from '../components/IconButton.tsx';
@@ -11,7 +12,6 @@ import type { ReferenceImage, ReferenceImageRect } from '../referenceImage.ts';
 import { useTheme } from '../ThemeContext.ts';
 import { Viewport, type CameraMode, type FeatureEditing, type SceneProps, type SelectionStrokeHandler, type StrokeHandler, type Target } from '../Viewport.tsx';
 import { hexLabel } from './Palette.tsx';
-import { toolLabel } from './ToolDock.tsx';
 
 function CursorChip({ hover, color }: { hover?: Target; color?: Color }) {
   if (!hover) return null;
@@ -27,34 +27,37 @@ function CursorChip({ hover, color }: { hover?: Target; color?: Color }) {
 
 /** Workshop's status cells: active tool and the colors on each mouse button. */
 function StatusCells({ tool, slots }: { tool: Tool; slots: [Color, Color] }) {
+  const { t } = useLanguage();
   if (isSelectionTool(tool) || isFeatureTool(tool) || tool === 'move' || tool === 'cursor') {
-    return <span className="status-cell">Tool {toolLabel(tool)}</span>;
+    return <span className="status-cell">{t('workspace.tool', { tool: t(`tool.${tool}`) })}</span>;
   }
   return <>
-    <span className="status-cell">Tool {toolLabel(tool)}</span>
+    <span className="status-cell">{t('workspace.tool', { tool: t(`tool.${tool}`) })}</span>
     {slots.map((color, index) => <span key={index} className="status-cell">
-      <span className="status-swatch" style={{ background: color }} />{['LMB', 'RMB'][index]} {hexLabel(color)}</span>)}
+      <span className="status-swatch" style={{ background: color }} />{[t('mouse.left'), t('mouse.right')][index]} {hexLabel(color)}</span>)}
   </>;
 }
 
 /** Mouse hints over the Darkroom stage. Orbiting only exists in the 3D view. */
 function DarkroomHint({ orbit, tool }: { orbit: boolean; tool: Tool }) {
+  const { t } = useLanguage();
   let orbitHint = null;
-  if (orbit) orbitHint = <span><kbd>Alt</kbd> + drag to orbit</span>;
-  let mouseHint: ReactNode = <><span><kbd>LMB</kbd> color 1</span><span><kbd>RMB</kbd> color 2</span></>;
+  if (orbit) orbitHint = <span><kbd>Alt</kbd> {t('workspace.dragOrbit')}</span>;
+  let mouseHint: ReactNode = <><span><kbd>{t('mouse.left')}</kbd> {t('workspace.colorOne')}</span><span><kbd>{t('mouse.right')}</kbd> {t('workspace.colorTwo')}</span></>;
   if (tool === 'cursor') mouseHint = null;
-  if (isSelectionTool(tool) || isFeatureTool(tool)) mouseHint = <span><kbd>LMB</kbd> select</span>;
-  if (tool === 'move') mouseHint = <span><kbd>LMB</kbd> move</span>;
+  if (isSelectionTool(tool) || isFeatureTool(tool)) mouseHint = <span><kbd>{t('mouse.left')}</kbd> {t('workspace.select')}</span>;
+  if (tool === 'move') mouseHint = <span><kbd>{t('mouse.left')}</kbd> {t('workspace.move')}</span>;
   return <div className="workspace-hint" aria-hidden="true">
-    {mouseHint}<span><kbd>Shift</kbd> + drag to pan</span>{orbitHint}
+    {mouseHint}<span><kbd>Shift</kbd> {t('workspace.dragPan')}</span>{orbitHint}
   </div>;
 }
 
 /** Mouse hints in the Arcade viewport footer. Orbiting only exists in the 3D view. */
 function ArcadeHint({ orbit }: { orbit: boolean }) {
+  const { t } = useLanguage();
   let orbitHint = null;
-  if (orbit) orbitHint = <span>Alt + drag = orbit</span>;
-  return <span className="workspace-hint"><span>Shift + drag = pan</span>{orbitHint}</span>;
+  if (orbit) orbitHint = <span>{t('workspace.arcadeOrbit')}</span>;
+  return <span className="workspace-hint"><span>{t('workspace.arcadePan')}</span>{orbitHint}</span>;
 }
 
 export function Workspace({ scene, name, full, sliced, mode, activeLayer, grid, onGrid, orbitTool, onOrbitTool,
@@ -71,6 +74,7 @@ export function Workspace({ scene, name, full, sliced, mode, activeLayer, grid, 
   onLoadReference: (file: File) => void;
   tool: Tool; slots: [Color, Color]; viewControls: ReactNode;
 }) {
+  const { t } = useLanguage();
   const theme = useTheme();
   const [zoom, setZoom] = useState(100);
   const [hover, setHover] = useState<Target>();
@@ -80,7 +84,7 @@ export function Workspace({ scene, name, full, sliced, mode, activeLayer, grid, 
   let dropHint = null;
   if (dropping) {
     panelClass += ' reference-drop-active';
-    dropHint = <div className="reference-drop-hint" role="status">Drop to load a reference image</div>;
+    dropHint = <div className="reference-drop-hint" role="status">{t('reference.drop')}</div>;
   }
 
   let chunks = full;
@@ -95,18 +99,18 @@ export function Workspace({ scene, name, full, sliced, mode, activeLayer, grid, 
     const width = Number((reference.width / scene.profile.pitch).toFixed(2));
     const height = Number((reference.height / scene.profile.pitch).toFixed(2));
     referenceHint = <div className="reference-edit-bar">
-      <span role="status">Drag the corners to resize or drag to move. Press Esc to finish.</span>
-      <span className="reference-size">{width} × {height} grid cells</span>
+      <span role="status">{t('reference.resize')}</span>
+      <span className="reference-size">{t('reference.size', { width, height })}</span>
     </div>;
   }
   let empty = null;
-  if (!scene.bounds && !reference && tool === 'deposit') empty = <div className="empty-workspace">Click the canvas to deposit your first voxel.</div>;
+  if (!scene.bounds && !reference && tool === 'deposit') empty = <div className="empty-workspace">{t('workspace.empty')}</div>;
   let hoverColor: Color | undefined;
   if (hover) hoverColor = colorAt(scene.model.get(hover.x, hover.y), hover.z);
 
   let orbitButton = null;
   if (mode === '3d') {
-    orbitButton = <IconButton label="Orbit (Alt + drag)" active={orbitTool} onClick={onOrbitTool}><IconView360 size={17} /></IconButton>;
+    orbitButton = <IconButton label={t('workspace.orbitShortcut')} active={orbitTool} onClick={onOrbitTool}><IconView360 size={17} /></IconButton>;
   }
 
   // Arcade keeps the view controls in the viewport window; Darkroom floats its extras over the stage.
@@ -126,7 +130,7 @@ export function Workspace({ scene, name, full, sliced, mode, activeLayer, grid, 
   }
   if (theme === 'workshop' && !editingReference) footerExtras = <StatusCells tool={tool} slots={slots} />;
 
-  return <Panel className={panelClass} title={`Viewport — ${name}`}
+  return <Panel className={panelClass} title={t('workspace.title', { name })}
     onDragOver={event => {
       if (!event.dataTransfer.types.includes('Files')) return;
       event.preventDefault();
@@ -159,10 +163,10 @@ export function Workspace({ scene, name, full, sliced, mode, activeLayer, grid, 
       {overlayHint}
     </div>
     <footer className="workspace-footer">
-      <button className="fit-button" onClick={onFit}><IconZoomScan size={15} />Fit</button>
-      <IconButton label="Toggle grid (G)" active={grid} onClick={onGrid}><IconGrid3x3 size={15} /></IconButton>
+      <button className="fit-button" onClick={onFit}><IconZoomScan size={15} />{t('workspace.fit')}</button>
+      <IconButton label={t('workspace.gridShortcut')} active={grid} onClick={onGrid}><IconGrid3x3 size={15} /></IconButton>
       {referenceControls}
-      <span className="zoom-label"><span className="zoom-caption">Zoom </span>{zoom}%</span>
+      <span className="zoom-label"><span className="zoom-caption">{t('workspace.zoom')} </span>{zoom}%</span>
       {footerOrbit}
       {footerExtras}
     </footer>

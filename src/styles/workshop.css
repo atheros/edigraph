@@ -41,7 +41,7 @@
   & .save-state { gap: 6px; color: var(--muted); text-transform: uppercase; }
   & .save-dot { width: 7px; height: 7px; background: var(--accent); }
   & .save-state.saved .save-dot { background: var(--ink); }
-  & .topbar-actions { flex: 1; }
+  & .topbar-actions { flex: 1; min-width: max-content; }
   & .topbar .icon-button { width: 48px; border-right: 1px solid var(--rule); }
   & .topbar .icon-button:hover:not(:disabled), & .icon-button:hover:not(:disabled) { background: var(--hover); }
   & .icon-button[aria-pressed="true"] { background: var(--inv-bg); color: var(--inv-ink); }
@@ -198,7 +198,6 @@
   [data-theme="workshop"] .identity { width: 54px; }
   [data-theme="workshop"] .brand { display: none; }
   [data-theme="workshop"] .document { padding-inline: 8px; }
-  [data-theme="workshop"] .topbar-actions { min-width: max-content; }
   [data-theme="workshop"] .topbar .layer-field { padding-inline: 7px; }
   [data-theme="workshop"] .topbar .layer-field input { width: 44px; }
 }

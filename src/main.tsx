@@ -11,6 +11,8 @@ import '@fontsource/ibm-plex-mono/600.css';
 import '@fontsource/silkscreen/400.css';
 import '@fontsource/space-mono/400.css';
 import '@fontsource/space-mono/700.css';
+import { loadLanguage } from './i18n/language.ts';
+import { LanguageProvider } from './i18n/LanguageProvider.tsx';
 import { App } from './App.tsx';
 import { applyAppearance, loadAppearance } from './appearance.ts';
 import './styles/base.css';
@@ -18,5 +20,7 @@ import './styles/darkroom.css';
 import './styles/workshop.css';
 import './styles/arcade.css';
 
+const language = loadLanguage();
+document.documentElement.lang = language;
 applyAppearance(loadAppearance());
-createRoot(document.getElementById('root')!).render(<App />);
+createRoot(document.getElementById('root')!).render(<LanguageProvider initialLanguage={language}><App /></LanguageProvider>);

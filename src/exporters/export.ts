@@ -1,3 +1,4 @@
+import { DiagnosticError } from '../core/diagnostics.ts';
 import type { ColorDepthLayers } from '../core/color-depth.ts';
 import type { MagnetPocket, KeychainLoop, PrintFeature } from '../core/features.ts';
 import type { PaletteEntry, Profile } from '../core/model.ts';
@@ -43,22 +44,22 @@ function selectIds(available: readonly PrintFeature[], ids: string[] | undefined
 }
 
 export function prepareExport(hasVoxels: boolean, profile: Profile, features: readonly PrintFeature[], options: ExportOptions) {
-  if (!hasVoxels) throw new Error('Draw at least one voxel to export a model.');
+  if (!hasVoxels) throw new DiagnosticError('diagnostic.printEmpty');
   const available = listExportFeatures(hasVoxels, profile, features);
-  if (options.features?.base && !available.model.base) throw new Error('Enable the base in the print profile to export it.');
+  if (options.features?.base && !available.model.base) throw new DiagnosticError('diagnostic.exportBaseDisabled');
   const base = available.model.base && options.features?.base !== false;
   const voxels = options.features?.voxels !== false;
   if (!base && (options.features?.magnetIds?.length || options.features?.loopIds?.length)) {
-    throw new Error('Include the base to export magnet holes and keychain loops.');
+    throw new DiagnosticError('diagnostic.exportBaseRequired');
   }
-  if (!base && !voxels) throw new Error('Select the base or voxels to export a model.');
+  if (!base && !voxels) throw new DiagnosticError('diagnostic.exportEmpty');
   const magnetIds = selectIds(available.magnets, options.features?.magnetIds, 'magnet hole');
   const loopIds = selectIds(available.loops, options.features?.loopIds, 'keychain loop');
   const selected = base ? features.filter(feature => (feature.kind === 'magnet' ? magnetIds : loopIds).has(feature.id)) : [];
   const includeParts = options.format === '3mf' && (options.profile ?? DEFAULT_THREE_MF_PROFILE) !== 'basic';
   const colorDepthLayers = options.format === '3mf' ? options.colorDepthLayers : undefined;
   if (colorDepthLayers !== undefined && (!includeParts || !voxels)) {
-    throw new Error('Thin color depth requires voxels and a Multi Part or Multi Extruder 3MF profile.');
+    throw new DiagnosticError('diagnostic.exportColorDepth');
   }
   return {
     profile: profile.baseEnabled === base ? profile : { ...profile, baseEnabled: base },

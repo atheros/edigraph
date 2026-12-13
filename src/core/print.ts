@@ -1,3 +1,4 @@
+import { DiagnosticError } from './diagnostics.ts';
 import createManifold, { type CrossSection, type Manifold, type ManifoldToplevel, type Vec2 } from 'manifold-3d';
 import type { ColorDepthLayers } from './color-depth.ts';
 import { featureOutlines, type KeychainCutThrough, type PrintFeature } from './features.ts';
@@ -51,15 +52,15 @@ function validateMesh(positions: Float64Array, indices: Uint32Array) {
   const edges = new Map<number, number>();
   const stride = positions.length / 3;
   if (!positions.every(Number.isFinite) || !indices.length || indices.length % 3 || stride ** 2 > Number.MAX_SAFE_INTEGER) {
-    throw new Error('The printable mesh exceeds the supported geometry range.');
+    throw new DiagnosticError('diagnostic.printRange');
   }
   for (let i = 0; i < indices.length; i += 3) {
     const [a, b, c] = [indices[i], indices[i + 1], indices[i + 2]];
-    if (a === b || b === c || c === a || Math.max(a, b, c) >= stride) throw new Error('Invalid triangle in the printable mesh.');
+    if (a === b || b === c || c === a || Math.max(a, b, c) >= stride) throw new DiagnosticError('diagnostic.printTriangle');
     const u = [positions[b * 3] - positions[a * 3], positions[b * 3 + 1] - positions[a * 3 + 1], positions[b * 3 + 2] - positions[a * 3 + 2]];
     const v = [positions[c * 3] - positions[a * 3], positions[c * 3 + 1] - positions[a * 3 + 1], positions[c * 3 + 2] - positions[a * 3 + 2]];
     if (!Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])) {
-      throw new Error('A print feature is too small to triangulate.');
+      throw new DiagnosticError('diagnostic.printFeatureSmall');
     }
     for (const [from, to] of [[a, b], [b, c], [c, a]]) {
       const key = Math.min(from, to) * stride + Math.max(from, to);
@@ -67,14 +68,14 @@ function validateMesh(positions: Float64Array, indices: Uint32Array) {
       const previous = edges.get(key) ?? 0;
       if (previous === 0) edges.set(key, direction);
       else if (previous === -direction) edges.set(key, 2);
-      else throw new Error('The print mesh has a non-manifold edge.');
+      else throw new DiagnosticError('diagnostic.printNonManifold');
     }
   }
-  if ([...edges.values()].some(value => value !== 2)) throw new Error('The print mesh has an open edge.');
+  if ([...edges.values()].some(value => value !== 2)) throw new DiagnosticError('diagnostic.printOpenEdge');
 }
 
 function readSolid(solid: Manifold) {
-  if (solid.isEmpty() || solid.status() !== 'NoError') throw new Error('The print geometry could not be joined into a valid solid.');
+  if (solid.isEmpty() || solid.status() !== 'NoError') throw new DiagnosticError('diagnostic.printInvalidSolid');
   const mesh = solid.getMesh64();
   const positions = new Float64Array(mesh.numVert * 3);
   for (let i = 0; i < mesh.numVert; i++) {
@@ -90,9 +91,9 @@ function readSolid(solid: Manifold) {
 
 export async function buildPrintMesh(cells: readonly Cell[], profile: Profile, wasmUrl?: string, includeParts = false,
   features: readonly PrintFeature[] = [], includeVoxels = true, colorDepthLayers?: ColorDepthLayers): Promise<PrintMesh> {
-  if (!cells.length) throw new Error('Draw at least one voxel to export a model.');
+  if (!cells.length) throw new DiagnosticError('diagnostic.printEmpty');
   if (features.length && (!profile.baseEnabled || profile.baseThickness <= 0)) {
-    throw new Error('Enable the base to print magnet pockets and keychain loops.');
+    throw new DiagnosticError('diagnostic.printNeedsBase');
   }
   const { CrossSection, Manifold } = await loadGeometry(wasmUrl);
   const { pitch, layer } = profile;
@@ -239,16 +240,16 @@ export async function buildPrintMesh(cells: readonly Cell[], profile: Profile, w
       const outline = own(new CrossSection([outer]));
       if (feature.kind === 'magnet') {
         magnets++;
-        if (feature.depth >= baseHeight) throw new Error(`Magnet ${magnets} must be shallower than the base thickness.`);
+        if (feature.depth >= baseHeight) throw new DiagnosticError('diagnostic.printMagnetDepth', { index: magnets });
         const outside = own(outline.subtract(interior));
-        if (!outside.isEmpty()) throw new Error(`Move magnet ${magnets} fully inside the base or reduce its size.`);
+        if (!outside.isEmpty()) throw new DiagnosticError('diagnostic.printMagnetPlacement', { index: magnets });
         release(outside);
         pockets.push({ depth: feature.depth, section: outline });
       } else if (hole) {
         const opening = own(new CrossSection([hole]));
         const loop = own(outline.subtract(opening));
         const overlap = own(loop.intersect(backing));
-        if (overlap.area() <= 1e-8) throw new Error(`Move keychain loop ${openings.length + 1} until its frame overlaps the base.`);
+        if (overlap.area() <= 1e-8) throw new DiagnosticError('diagnostic.printLoopFrame', { index: openings.length + 1 });
         const cutThrough = feature.shape === 'slot' ? 'none' : feature.cutThrough ?? 'none';
         openings.push({ section: opening, cutThrough });
         frames.push(loop);
@@ -265,8 +266,8 @@ export async function buildPrintMesh(cells: readonly Cell[], profile: Profile, w
       for (const [index, { section, cutThrough }] of openings.entries()) {
         const obstruction = own(section.intersect(cutThrough === 'none' ? footprint : frameFootprint));
         if (obstruction.area() > 1e-8) {
-          const blockedBy = cutThrough === 'none' ? 'the base and other loops' : 'other loops';
-          throw new Error(`Move keychain loop ${index + 1} until its hole clears ${blockedBy}.`);
+          const key = cutThrough === 'none' ? 'diagnostic.printLoopBaseClearance' : 'diagnostic.printLoopClearance';
+          throw new DiagnosticError(key, { index: index + 1 });
         }
         release(obstruction);
       }
@@ -356,7 +357,7 @@ export async function buildPrintMesh(cells: readonly Cell[], profile: Profile, w
       if (!includeVoxels) break;
       const start = baseHeight + z * layer;
       const end = baseHeight + levels[slab + 1] * layer;
-      if (section.isEmpty()) throw new Error('The rounding settings remove an entire relief layer.');
+      if (section.isEmpty()) throw new DiagnosticError('diagnostic.printRounding');
       // Keep layer support and rounding based on the original artwork.
       const printable = reliefOpening ? own(section.subtract(reliefOpening)) : section;
       if (caps.size) extendTopColors(printable, start, caps);
@@ -396,7 +397,7 @@ export async function buildPrintMesh(cells: readonly Cell[], profile: Profile, w
         for (const dx of [-1, 1]) {
           const h = Math.min(active.get(cellKey(x, y)) ?? 0, active.get(cellKey(x + dx, y + 1)) ?? 0);
           const bridge = Math.max(active.get(cellKey(x + dx, y)) ?? 0, active.get(cellKey(x, y + 1)) ?? 0);
-          if (h > bridge) throw new Error(`Corner-only contact at (${x}, ${y}). Connect the voxels by an edge or enable relief rounding.`);
+          if (h > bridge) throw new DiagnosticError('diagnostic.printCorners', { x, y });
         }
       }
     }
@@ -406,7 +407,7 @@ export async function buildPrintMesh(cells: readonly Cell[], profile: Profile, w
       const colors = new Uint32Array(mesh.numTri);
       for (let i = 0; i < mesh.runOriginalID.length; i++) {
         const color = colorsById.get(mesh.runOriginalID[i]);
-        if (color === undefined && mesh.runIndex[i] !== mesh.runIndex[i + 1]) throw new Error('A print face lost its assigned color.');
+        if (color === undefined && mesh.runIndex[i] !== mesh.runIndex[i + 1]) throw new DiagnosticError('diagnostic.printFaceColor');
         colors.fill(color ?? 0, mesh.runIndex[i] / 3, mesh.runIndex[i + 1] / 3);
       }
       const { min, max } = solid.boundingBox();

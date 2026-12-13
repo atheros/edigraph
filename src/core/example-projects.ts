@@ -21,11 +21,13 @@ function pixelProject(name: string, rows: string[], paints: Record<string, Paint
   };
 }
 
-export function exampleProjects(): { project: Project; description: string }[] {
+type ExampleId = 'christmasTree' | 'alpineSunset' | 'forestMushroom' | 'pocketRocket' | 'pixelHeart';
+
+export function exampleProjects(): { id: ExampleId; project: Project; description: string }[] {
   return [
-    { project: { ...exampleProject(), name: 'Christmas tree' }, description: 'Raised ornaments' },
-    { project: alpineProject(), description: 'Mountain and lake badge' },
-    { project: pixelProject('Forest mushroom', [
+    { id: 'christmasTree', project: { ...exampleProject(), name: 'Christmas tree' }, description: 'Raised ornaments' },
+    { id: 'alpineSunset', project: alpineProject(), description: 'Mountain and lake badge' },
+    { id: 'forestMushroom', project: pixelProject('Forest mushroom', [
       '.....rrrrr.....',
       '...rrrrrrrrr...',
       '..rrwwrrrrrrr..',
@@ -48,7 +50,7 @@ export function exampleProjects(): { project: Project; description: string }[] {
       c: { color: '#d8a580', height: 2, name: 'Sand' },
       s: { color: '#f4d7ab', height: 3, name: 'Cream' },
     }), description: 'Spotted cap and stem' },
-    { project: pixelProject('Pocket rocket', [
+    { id: 'pocketRocket', project: pixelProject('Pocket rocket', [
       '......r......',
       '.....rrr.....',
       '....rrrrr....',
@@ -76,7 +78,7 @@ export function exampleProjects(): { project: Project; description: string }[] {
       f: { color: '#fa8b4b', height: 2, name: 'Orange' },
       y: { color: '#ffd653', height: 3, name: 'Gold' },
     }), description: 'Raised porthole' },
-    { project: pixelProject('Pixel heart', [
+    { id: 'pixelHeart', project: pixelProject('Pixel heart', [
       '..ppp...ppp..',
       '.ppppp.ppppp.',
       'ppwpppppppppp',

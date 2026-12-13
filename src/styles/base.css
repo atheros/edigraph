@@ -288,6 +288,12 @@ label.color-chip { cursor: pointer; overflow: hidden; }
   min-height: 268px; display: grid; align-content: start; gap: 20px; padding: 20px;
 }
 .settings-section { display: grid; gap: 9px; }
+.language-select {
+  width: fit-content; min-width: 156px; max-width: 100%; min-height: 36px; padding: 6px 9px;
+  color: var(--ink); background: var(--pop-bg); border: 1px solid var(--pop-line);
+  border-radius: var(--pop-radius); font: inherit;
+}
+.language-select:hover { border-color: var(--focus); }
 .settings-section h3 { margin: 0; font-size: 13px; font-weight: 650; }
 .settings-section p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
 .settings-section code { font: .94em var(--font-mono); color: var(--ink); }

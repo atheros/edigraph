@@ -1,4 +1,5 @@
 import { strToU8 } from 'fflate';
+import { DiagnosticError } from '../core/diagnostics.ts';
 import type { PrintMesh } from '../core/print.ts';
 
 export const STL_UNITS = ['mm', 'in'] as const;
@@ -28,7 +29,7 @@ export function writeStl(mesh: PrintMesh, units: StlUnit = 'mm'): Uint8Array<Arr
     const ny = uz * vx - ux * vz;
     const nz = ux * vy - uy * vx;
     const length = Math.hypot(nx, ny, nz);
-    if (!length || !Number.isFinite(length)) throw new Error('A feature is below STL precision. Try 3MF or increase its size.');
+    if (!length || !Number.isFinite(length)) throw new DiagnosticError('diagnostic.exportStlPrecision');
     const offset = 84 + t * 50;
     [nx / length, ny / length, nz / length].forEach((value, i) => data.setFloat32(offset + i * 4, value, true));
     [a, b, c].forEach((vertex, i) => {

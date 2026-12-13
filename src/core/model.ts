@@ -1,3 +1,4 @@
+import { DiagnosticError } from './diagnostics.ts';
 import { readFeatures, type FeatureTool, type PrintFeature } from './features.ts';
 
 export type Color = `#${string}`;
@@ -466,7 +467,7 @@ export function readProfile(data: Partial<Profile>): Profile {
     || profile.pitch < 0.01 || profile.layer < 0.01 || (profile.baseEnabled && profile.baseThickness < 0.01)
     || !isColor(profile.baseColor) || !['indexed', 'rgb'].includes(profile.colorMode)
     || typeof profile.baseEnabled !== 'boolean' || typeof profile.name !== 'string') {
-    throw new Error('The project has an invalid print profile.');
+    throw new DiagnosticError('diagnostic.projectProfile');
   }
   profile.baseColor = profile.baseColor.toLowerCase() as Color;
   return profile;
@@ -476,14 +477,14 @@ export function readProject(text: string): Project {
   const project = JSON.parse(text) as Project;
   if (!project || project.version !== 1 || typeof project.name !== 'string' || !Array.isArray(project.cells)
     || !Array.isArray(project.palette) || !project.palette.every(isColor) || !project.profile) {
-    throw new Error('This file is not an Edigraph project.');
+    throw new DiagnosticError('diagnostic.projectInvalid');
   }
   const profile = readProfile(project.profile);
   const features = project.features === undefined ? undefined : readFeatures(project.features);
   const palette = [...new Set(project.palette.map(color => color.toLowerCase() as Color))];
   let paletteNames: PaletteNames | undefined;
   if (project.paletteNames !== undefined) {
-    const invalid = () => new Error('The project has invalid palette names.');
+    const invalid = () => new DiagnosticError('diagnostic.projectPalette');
     if (!project.paletteNames || typeof project.paletteNames !== 'object' || Array.isArray(project.paletteNames)) throw invalid();
     const colors = new Set(palette);
     paletteNames = {};
@@ -496,18 +497,18 @@ export function readProject(text: string): Project {
   const keys = new Set<string>();
   const cells = project.cells.map(cell => {
     if (!cell || ![cell.x, cell.y].every(value => Number.isInteger(value) && Math.abs(value) <= MAX_COORDINATE)
-      || !Array.isArray(cell.runs) || !cell.runs.length) throw new Error('The project has an invalid voxel column.');
+      || !Array.isArray(cell.runs) || !cell.runs.length) throw new DiagnosticError('diagnostic.projectColumn');
     const key = cellKey(cell.x, cell.y);
-    if (keys.has(key)) throw new Error('The project has duplicate voxel columns.');
+    if (keys.has(key)) throw new DiagnosticError('diagnostic.projectDuplicateColumn');
     keys.add(key);
     const runs: Run[] = [];
     for (const run of cell.runs) {
       if (!run || !Number.isSafeInteger(run.count) || run.count < 1 || !isColor(run.color)) {
-        throw new Error('The project has an invalid voxel color or height.');
+        throw new DiagnosticError('diagnostic.projectRun');
       }
       append(runs, run.count, run.color.toLowerCase() as Color);
     }
-    if (height(runs) > MAX_LAYER) throw new Error('A voxel column exceeds the supported height.');
+    if (height(runs) > MAX_LAYER) throw new DiagnosticError('diagnostic.projectColumnHeight');
     return { x: cell.x, y: cell.y, runs };
   });
   return { ...project, cells, profile, palette, ...(paletteNames && { paletteNames }), ...(features && { features }) };

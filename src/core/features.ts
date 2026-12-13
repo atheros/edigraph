@@ -1,3 +1,4 @@
+import { DiagnosticError } from './diagnostics.ts';
 import type { Bounds } from './model.ts';
 
 export type FeatureTool = 'magnet' | 'keychain';
@@ -31,7 +32,7 @@ export function centerFeature(feature: PrintFeature, bounds: Bounds, pitch: numb
 }
 
 export function readFeatures(data: unknown): PrintFeature[] {
-  const invalid = () => new Error('The project has an invalid print feature.');
+  const invalid = () => new DiagnosticError('diagnostic.projectFeature');
   if (!Array.isArray(data)) throw invalid();
   const ids = new Set<string>();
   const size = (n: unknown) => typeof n === 'number' && n >= 0.01 && n <= 10000;

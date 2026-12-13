@@ -56,7 +56,7 @@ async function orbit(page: Page, canvas: Locator, delta: { x: number; y: number 
 }
 
 async function captureThemes(browser: Browser, url: string, staging: string) {
-  const page = await browser.newPage({ viewport: editorViewport });
+  const page = await browser.newPage({ viewport: editorViewport, locale: 'en-US' });
   const pageErrors: Error[] = [];
   page.on('pageerror', error => pageErrors.push(error));
   const workspace = page.getByLabel('Voxel workspace', { exact: true });

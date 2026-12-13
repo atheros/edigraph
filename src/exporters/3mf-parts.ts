@@ -1,9 +1,10 @@
+import { DiagnosticError } from '../core/diagnostics.ts';
 import type { PrintMesh } from '../core/print.ts';
 import type { PaletteEntry } from '../core/model.ts';
 import { escapeXml, hexColor, modelStart, package3mf, writeMesh } from './3mf-package.ts';
 
 export function write3mfParts(mesh: PrintMesh, title: string, palette: readonly PaletteEntry[] = []): Uint8Array<ArrayBuffer> {
-  if (!mesh.parts?.length) throw new Error('The print was built without material parts.');
+  if (!mesh.parts?.length) throw new DiagnosticError('diagnostic.exportNoParts');
   const escapedTitle = escapeXml(title);
   const names = new Map(palette.map(({ color, name }) => [Number.parseInt(color.slice(1), 16), escapeXml(name)]));
   const positions = new Float64Array(mesh.parts.reduce((n, part) => n + part.positions.length, 0));

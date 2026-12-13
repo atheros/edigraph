@@ -1,3 +1,5 @@
+import { useLanguage } from './i18n/LanguageProvider.tsx';
+import { message, describeError, renderMessage, type UiMessage } from './i18n/messages.ts';
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { isTauri } from '@tauri-apps/api/core';
@@ -77,6 +79,8 @@ function useAppearance() {
 }
 
 export function App() {
+  const translations = useLanguage();
+  const { t } = translations;
   const [initial] = useState(blankProject);
   const [initialModel] = useState(() => new VoxelModel(initial.cells, undefined, initial.features, paletteEntries(initial.palette, initial.paletteNames)));
   const model = useRef(initialModel);
@@ -87,7 +91,7 @@ export function App() {
   const [hasProject, setHasProject] = useState(false);
   const [recent, setRecent] = useState<RecentProject[]>();
   const [projectAction, setProjectAction] = useState<ProjectAction | null>(null);
-  const [dialogError, setDialogError] = useState('');
+  const [dialogError, setDialogError] = useState<UiMessage>();
   const [filePending, setFilePending] = useState(false);
   const fileBusy = useRef(false);
   const [revision, setRevision] = useState(0);
@@ -108,9 +112,9 @@ export function App() {
   const [printFit, setPrintFit] = useState(0);
   const [full, setFull] = useState(emptyMeshes);
   const [sliced, setSliced] = useState(emptyMeshes);
-  const [print, setPrint] = useState<{ key: string; mesh?: PrintMesh; error?: string }>();
+  const [print, setPrint] = useState<{ key: string; mesh?: PrintMesh; error?: UiMessage }>();
   const [backing, setBacking] = useState<{ key: string; outline: BackingOutline }>();
-  const [status, setStatus] = useState('');
+  const [status, setStatus] = useState<UiMessage>();
   const [exporting, setExporting] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const referenceRequest = useRef(0);
@@ -182,7 +186,7 @@ export function App() {
       for (const { runs } of spans) for (const run of runs) colors.add(run.color);
       model.current.includePaletteColors(colors);
     },
-    onError: setStatus,
+    onError: () => setStatus(message('selection.doesNotFit')),
   });
   const attachments = usePrintFeatures({
     model: model.current, tool, profile, bounds, onEdit: () => setRevision(value => value + 1),
@@ -198,18 +202,19 @@ export function App() {
       setFull(previous => updateChunks(previous, data.full, data.reset));
       setSliced(previous => updateChunks(previous, data.sliced, data.reset));
     };
-    edit.onerror = () => setStatus('The editing preview worker stopped.');
+    edit.onerror = () => setStatus(message('app.editWorkerStopped'));
     printer.onerror = () => {
       for (const complete of mcpPrintJobs.current.values()) complete(new Error('The print worker stopped.'));
-      if (pendingExport.current) setStatus('The export worker stopped.');
+      if (pendingExport.current) setStatus(message('app.exportWorkerStopped'));
       pendingExport.current = null;
       setExporting(false);
-      setPrint({ key: settings.current.buildKey, error: 'The print preview worker stopped.' });
+      setPrint({ key: settings.current.buildKey, error: message('app.printWorkerStopped') });
     };
     printer.onmessage = async ({ data }: MessageEvent<PrintReply>) => {
       if (data.kind === 'preview') {
         if (settings.current.buildKey === data.key) {
-          setPrint(data);
+          const error = data.diagnostic ?? (data.error ? describeError(message('app.printFailed'), data.error) : undefined);
+          setPrint({ ...data, error });
           if (data.mesh?.backing) setBacking({ key: settings.current.backingKey, outline: data.mesh.backing });
         }
         return;
@@ -224,10 +229,13 @@ export function App() {
       if (request?.id !== data.ticket) return;
       pendingExport.current = null;
       try {
-        if (data.error || !data.bytes) throw new Error(data.error ?? 'Export failed.');
-        if (await saveBytes(data.bytes, request.filename, request.mime)) setStatus(`Exported ${request.filename}`);
+        if (data.error || !data.bytes) {
+          setStatus(data.diagnostic ?? describeError(message('app.exportFailed'), data.error));
+          return;
+        }
+        if (await saveBytes(data.bytes, request.filename, request.mime)) setStatus(message('app.exported', { filename: request.filename }));
       } catch (error) {
-        setStatus(error instanceof Error ? error.message : String(error));
+        setStatus(describeError(message('app.exportFailed'), error));
       } finally { setExporting(false); }
     };
     sendMeshes(model.current.chunkKeys, true);
@@ -275,8 +283,8 @@ export function App() {
     setRevision(value => value + 1);
     setFit(value => value + 1);
     setPrintFit(value => value + 1);
-    setStatus('');
-    setDialogError('');
+    setStatus(undefined);
+    setDialogError(undefined);
     setHasProject(true);
     setStage('editor');
     settings.current = { ...settings.current, profile: project.profile, activeLayer: null };
@@ -400,17 +408,17 @@ export function App() {
   function projectSnapshot(): Project {
     return projectFromModel(model.current, name, profile);
   }
-  async function projectFileOperation<T>(operation: () => Promise<T>, fallback: string, inDialog: boolean) {
+  async function projectFileOperation<T>(operation: () => Promise<T>, fallback: UiMessage, inDialog: boolean) {
     if (fileBusy.current) return;
     fileBusy.current = true;
     setFilePending(true);
-    if (inDialog) setDialogError('');
+    if (inDialog) setDialogError(undefined);
     try {
       return await operation();
     } catch (error) {
-      const message = error instanceof Error ? error.message : typeof error === 'string' ? error : fallback;
-      if (inDialog) setDialogError(message);
-      else setStatus(message);
+      const issue = describeError(error instanceof SyntaxError ? message('app.invalidJson') : fallback, error);
+      if (inDialog) setDialogError(issue);
+      else setStatus(issue);
     } finally {
       fileBusy.current = false;
       setFilePending(false);
@@ -419,7 +427,7 @@ export function App() {
   async function recordProject(path: string, project: Project, text: string) {
     try {
       const filename = path.split(/[\\/]/).at(-1) || path;
-      const entry = { id: path, name: project.name || 'Untitled', filename, thumbnail: projectThumbnail(project.cells) };
+      const entry = { id: path, name: project.name || t('project.untitled'), filename, thumbnail: projectThumbnail(project.cells) };
       setRecent(await rememberRecentProject(entry, text));
     } catch { /* A project can still be opened or saved when recent history is unavailable. */ }
   }
@@ -430,18 +438,19 @@ export function App() {
       const path = await saveBytes(bytes, `${safeName(name)}.edigraph`, 'application/json');
       if (path === null) return false;
       setSavedKey(documentKey);
-      setStatus('Project saved');
+      setStatus(message('app.projectSaved'));
       await recordProject(path, project, new TextDecoder().decode(bytes));
       return true;
-    }, 'Could not save the project.', inDialog);
+    }, message('app.saveFailed'), inDialog);
   }
   function continueWelcome() {
+    translations.selectLanguage(translations.language);
     completeWelcome();
     setStage('picker');
   }
   function performProjectAction(action: ProjectAction) {
     setProjectAction(null);
-    setDialogError('');
+    setDialogError(undefined);
     if (action === 'new') setStage('picker');
     else void browseProject();
   }
@@ -449,7 +458,7 @@ export function App() {
     if (fileBusy.current) return;
     if (savedKey === documentKey) performProjectAction(action);
     else {
-      setDialogError('');
+      setDialogError(undefined);
       setProjectAction(action);
     }
   }
@@ -494,7 +503,7 @@ export function App() {
     markSaved(key) {
       if (key !== documentKey) return;
       setSavedKey(key);
-      setStatus('Project saved');
+      setStatus(message('app.projectSaved'));
     },
     load(project, replaceUnsaved) {
       if (stage === 'welcome' || projectAction || fileBusy.current) throw new Error('Finish the open dialog before loading a project.');
@@ -542,9 +551,9 @@ export function App() {
     if (fileBusy.current) return;
     if (!isTauri()) { fileInput.current?.click(); return; }
     await projectFileOperation(async () => {
-      const file = await openNativeProject();
+      const file = await openNativeProject(t('project.fileType'));
       if (file) await loadProjectFile(file.path, file.text);
-    }, 'Could not open the project.', stage === 'picker');
+    }, message('app.openFailed'), stage === 'picker');
   }
   async function readFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -552,13 +561,13 @@ export function App() {
     if (!file || stage === 'welcome') return;
     await projectFileOperation(async () => {
       await loadProjectFile(file.name, await file.text());
-    }, 'Could not open the project.', stage === 'picker');
+    }, message('app.openFailed'), stage === 'picker');
   }
   async function openRecentProject(entry: RecentProject) {
     await projectFileOperation(async () => {
       const text = await readRecentProject(entry.id);
       await loadProjectFile(entry.id, text);
-    }, 'Could not open the recent project.', true);
+    }, message('app.recentFailed'), true);
   }
   async function loadReference(file: File) {
     const request = ++referenceRequest.current;
@@ -569,7 +578,7 @@ export function App() {
       setEditingReference(false);
       setFit(value => value + 1);
     } catch {
-      if (request === referenceRequest.current) setStatus(`Could not open reference image “${file.name}”.`);
+      if (request === referenceRequest.current) setStatus(message('app.referenceFailed', { filename: file.name }));
     }
   }
   function removeReference() {
@@ -601,7 +610,7 @@ export function App() {
     const extension = blob.type === 'image/jpeg' ? 'jpg' : 'png';
     const filename = `${safeName(name)}-3d-preview.${extension}`;
     const saved = await saveBytes(new Uint8Array(await blob.arrayBuffer()), filename, blob.type);
-    if (saved) setStatus(`Exported ${filename}`);
+    if (saved) setStatus(message('app.exported', { filename }));
     return Boolean(saved);
   }
 
@@ -661,7 +670,7 @@ export function App() {
   let printError: string | undefined;
   if (print?.key === buildKey) {
     exact = print.mesh;
-    printError = print.error;
+    printError = renderMessage(print.error, translations);
   }
   const scene = { model: model.current, bounds, profile, tool, appearance: appearanceKey };
   const viewControls = <ViewControls activeLayer={activeLayer} modelHeight={bounds?.height ?? 1} onActiveLayer={setActiveLayer}
@@ -679,7 +688,7 @@ export function App() {
   }
   if (isSelectionTool(tool) && !orbitTool) {
     const options = <SelectionOptions depth={selection.depth} onChange={selection.setDepth} />;
-    if (appearance.theme === 'arcade') dockOptions = <Panel className="selection-panel" title="Selection">{options}</Panel>;
+    if (appearance.theme === 'arcade') dockOptions = <Panel className="selection-panel" title={t('selection.title')}>{options}</Panel>;
     else workspaceOptions = options;
   }
   const selectionActions = <SelectionActions selection={selection} moving={tool === 'move' && !orbitTool} onMove={() => chooseTool('move')} />;
@@ -724,7 +733,7 @@ export function App() {
       tool={tool} slots={slots} viewControls={viewControls} />
     <PrintPanel scene={scene} chunks={full} exact={exact} error={printError} fit={printFit}
       onResetCamera={() => setPrintFit(value => value + 1)} onProfile={adjustProfile} />
-    <Notice message={status} onDismiss={() => setStatus('')} />
+    <Notice message={renderMessage(status, translations)} onDismiss={() => setStatus(undefined)} />
   </main>;
   if (!hasProject) editor = <main className="startup-background" />;
 
@@ -734,10 +743,10 @@ export function App() {
   } else if (stage === 'picker' && recent) {
     let closePicker: (() => void) | undefined;
     if (hasProject) closePicker = () => setStage('editor');
-    dialog = <ModelPicker recent={recent} busy={filePending} error={dialogError} onChoose={replaceProject}
+    dialog = <ModelPicker recent={recent} busy={filePending} error={renderMessage(dialogError, translations)} onChoose={replaceProject}
       onRecent={entry => void openRecentProject(entry)} onBrowse={() => void browseProject()} onDismiss={closePicker} />;
   } else if (projectAction) {
-    dialog = <UnsavedProjectDialog name={name} busy={filePending} error={dialogError}
+    dialog = <UnsavedProjectDialog name={name} busy={filePending} error={renderMessage(dialogError, translations)}
       onCancel={() => setProjectAction(null)} onDiscard={() => performProjectAction(projectAction)}
       onSave={() => void saveBeforeProjectAction()} />;
   }

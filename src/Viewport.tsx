@@ -1,3 +1,4 @@
+import { useLanguage } from './i18n/LanguageProvider.tsx';
 import { useEffect, useRef, useState } from 'react';
 import {
   Box3, DoubleSide, EdgesGeometry, Group, LineBasicMaterial, LineSegments,
@@ -106,6 +107,7 @@ function gridMaterial() {
 }
 
 export function Viewport(props: ViewportProps) {
+  const { t } = useLanguage();
   const host = useRef<HTMLDivElement>(null);
   const latest = useRef(props);
   const update = useRef<() => void>(() => {});
@@ -121,7 +123,6 @@ export function Viewport(props: ViewportProps) {
     renderer.setClearColor(0, 0);
     renderer.outputColorSpace = SRGBColorSpace;
     renderer.domElement.className = 'view-canvas';
-    renderer.domElement.setAttribute('aria-label', props.kind === 'print' ? 'Rotatable print model' : 'Voxel workspace');
     element.appendChild(renderer.domElement);
 
     const canvas = renderer.domElement;
@@ -638,7 +639,9 @@ export function Viewport(props: ViewportProps) {
   }, []);
 
   useEffect(() => { update.current(); });
+  const label = props.kind === 'print' ? t('view.rotatablePrint') : t('view.workspace');
+  useEffect(() => { host.current?.querySelector('canvas')?.setAttribute('aria-label', label); }, [label]);
   let fallback = null;
-  if (unavailable) fallback = <div className="view-fallback">WebGL 2 is unavailable on this device.</div>;
+  if (unavailable) fallback = <div className="view-fallback">{t('view.noWebGl')}</div>;
   return <div ref={host} className={`viewport ${props.kind}-viewport`}>{fallback}</div>;
 }

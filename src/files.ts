@@ -18,8 +18,8 @@ export async function saveBytes(bytes: Uint8Array<ArrayBuffer>, name: string, mi
   return name;
 }
 
-export async function openNativeProject(): Promise<{ path: string; text: string } | null> {
+export async function openNativeProject(filterName: string): Promise<{ path: string; text: string } | null> {
   const [{ open }, { readTextFile }] = await Promise.all([import('@tauri-apps/plugin-dialog'), import('@tauri-apps/plugin-fs')]);
-  const path = await open({ filters: [{ name: 'Edigraph project', extensions: ['edigraph', 'json'] }] });
+  const path = await open({ filters: [{ name: filterName, extensions: ['edigraph', 'json'] }] });
   return path ? { path, text: await readTextFile(path) } : null;
 }

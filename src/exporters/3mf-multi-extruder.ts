@@ -1,11 +1,12 @@
+import { DiagnosticError } from '../core/diagnostics.ts';
 import type { PaletteEntry } from '../core/model.ts';
 import type { PrintMesh } from '../core/print.ts';
 import { escapeXml, hexColor, modelStart, package3mf, writeMesh } from './3mf-package.ts';
 
 export function write3mfMultiExtruder(mesh: PrintMesh, title: string, palette: readonly PaletteEntry[] = []): Uint8Array<ArrayBuffer> {
   const parts = mesh.parts;
-  if (!parts?.length) throw new Error('The print was built without material parts.');
-  if (parts.length > 64) throw new Error('Multi Extruder 3MF supports up to 64 filament colors.');
+  if (!parts?.length) throw new DiagnosticError('diagnostic.exportNoParts');
+  if (parts.length > 64) throw new DiagnosticError('diagnostic.exportFilamentLimit');
 
   const assemblyId = parts.length + 1;
   const escapedTitle = escapeXml(title);

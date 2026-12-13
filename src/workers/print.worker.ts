@@ -1,4 +1,5 @@
 import wasmUrl from 'manifold-3d/manifold.wasm?url';
+import { DiagnosticError, type Diagnostic } from '../core/diagnostics.ts';
 import { buildPrintMesh, printPreviewInfo, type PrintMesh } from '../core/print.ts';
 import type { Cell, PaletteEntry, Profile } from '../core/model.ts';
 import type { PrintFeature } from '../core/features.ts';
@@ -12,10 +13,10 @@ export type PrintRequest =
   | ({ kind: 'preview-info'; includeMesh: boolean; ticket: number } & Snapshot)
   | { kind: 'image-export'; format: DesktopImageFormat; cells: Cell[]; ticket: number; palette: readonly PaletteEntry[] }
   | ({ kind: 'export'; options: ExportOptions; title: string; ticket: number; palette: readonly PaletteEntry[] } & Snapshot);
-export type PrintReply =
+export type PrintReply = (
   | { kind: 'preview'; key: string; mesh?: PrintMesh; error?: string }
   | { kind: 'preview-info'; ticket: number; info?: PreviewInfo; error?: string }
-  | { kind: 'export'; ticket: number; bytes?: Uint8Array<ArrayBuffer>; triangleCount?: number; error?: string };
+  | { kind: 'export'; ticket: number; bytes?: Uint8Array<ArrayBuffer>; triangleCount?: number; error?: string }) & { diagnostic?: Diagnostic };
 
 let cached: { key: string; mesh: Promise<PrintMesh> } | undefined;
 
@@ -57,6 +58,7 @@ self.onmessage = async ({ data }: MessageEvent<PrintRequest>) => {
     const reply: PrintReply = data.kind === 'preview'
       ? { kind: 'preview', key: data.key, error: message }
       : { kind: data.kind === 'preview-info' ? 'preview-info' : 'export', ticket: data.ticket, error: message };
+    if (error instanceof DiagnosticError) reply.diagnostic = error.diagnostic;
     self.postMessage(reply);
   }
 };

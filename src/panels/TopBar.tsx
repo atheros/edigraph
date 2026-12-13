@@ -1,3 +1,4 @@
+import { useLanguage } from '../i18n/LanguageProvider.tsx';
 import type { ReactNode } from 'react';
 import { IconArrowBackUp, IconArrowForwardUp, IconDeviceFloppy, IconFilePlus, IconFolderOpen } from '@tabler/icons-react';
 import { IconButton } from '../components/IconButton.tsx';
@@ -8,8 +9,9 @@ import { SettingsDialog } from './SettingsDialog.tsx';
 import type { DesktopMcpSettings } from '../useDesktopMcp.ts';
 
 function SaveState({ saved }: { saved: boolean }) {
-  if (saved) return <span className="save-state saved"><span className="save-dot" aria-hidden="true" />Saved</span>;
-  return <span className="save-state"><span className="save-dot" aria-hidden="true" />Edited</span>;
+  const { t } = useLanguage();
+  if (saved) return <span className="save-state saved"><span className="save-dot" aria-hidden="true" />{t('project.saved')}</span>;
+  return <span className="save-state"><span className="save-dot" aria-hidden="true" />{t('project.edited')}</span>;
 }
 
 export function TopBar(props: {
@@ -21,6 +23,7 @@ export function TopBar(props: {
   viewControls: ReactNode;
   mcp: DesktopMcpSettings;
 }) {
+  const { t } = useLanguage();
   const theme = useTheme();
   // Darkroom centers the view controls in the bar, Workshop puts them before Export, and Arcade keeps them in the viewport window.
   let centerControls = null;
@@ -33,7 +36,7 @@ export function TopBar(props: {
       <div className="identity"><img className="app-icon" src="/edigraph.svg" alt="" /><span className="brand">Edigraph</span></div>
       <div className="document">
         <span className="crumb-separator" aria-hidden="true">/</span>
-        <input className="project-name" aria-label="Project name" value={props.name} size={Math.max(8, props.name.length + 1)}
+        <input className="project-name" aria-label={t('project.name')} value={props.name} size={Math.max(8, props.name.length + 1)}
           onChange={event => props.onRename(event.target.value)} />
         <SaveState saved={props.saved} />
       </div>
@@ -41,13 +44,13 @@ export function TopBar(props: {
     {centerControls}
     <div className="topbar-actions">
       <div className="file-actions">
-        <IconButton label="New project" onClick={props.onNew}><IconFilePlus size={18} /></IconButton>
-        <IconButton label="Open project (Ctrl+O)" onClick={props.onOpen}><IconFolderOpen size={18} /></IconButton>
-        <IconButton label="Save project (Ctrl+S)" onClick={props.onSave}><IconDeviceFloppy size={18} /></IconButton>
+        <IconButton label={t('project.new')} onClick={props.onNew}><IconFilePlus size={18} /></IconButton>
+        <IconButton label={t('project.openShortcut')} onClick={props.onOpen}><IconFolderOpen size={18} /></IconButton>
+        <IconButton label={t('project.saveShortcut')} onClick={props.onSave}><IconDeviceFloppy size={18} /></IconButton>
       </div>
       <div className="history-actions">
-        <IconButton label="Undo (Ctrl+Z)" onClick={props.onUndo} disabled={!props.canUndo}><IconArrowBackUp size={18} /></IconButton>
-        <IconButton label="Redo (Ctrl+Y)" onClick={props.onRedo} disabled={!props.canRedo}><IconArrowForwardUp size={18} /></IconButton>
+        <IconButton label={t('edit.undo')} onClick={props.onUndo} disabled={!props.canUndo}><IconArrowBackUp size={18} /></IconButton>
+        <IconButton label={t('edit.redo')} onClick={props.onRedo} disabled={!props.canRedo}><IconArrowForwardUp size={18} /></IconButton>
         <SettingsDialog appearance={props.appearance} onChange={props.onAppearance} mcp={props.mcp} />
       </div>
       {trailingControls}
