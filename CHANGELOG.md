@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](https://github.com/atheros/edigraph/compare/v0.1.0...v0.2.0) (2026-12-13)
+
+
+### Features
+
+* enhance feature properties and diagnostics for magnets and keychains ([2243a60](https://github.com/atheros/edigraph/commit/2243a60f1fd19c419f5e9410adaf0e72395be533))
+
 ## 0.1.0
 
 - Create and edit voxel reliefs with palettes, reference images, and selection tools.
