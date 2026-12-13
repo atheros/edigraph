@@ -33,7 +33,7 @@ export function TopBar(props: {
 
   return <header className="topbar">
     <div className="topbar-start">
-      <div className="identity"><img className="app-icon" src="/edigraph.svg" alt="" /><span className="brand">Edigraph</span></div>
+      <div className="identity"><img className="app-icon" src={`${import.meta.env.BASE_URL}edigraph.svg`} alt="" /><span className="brand">Edigraph</span></div>
       <div className="document">
         <span className="crumb-separator" aria-hidden="true">/</span>
         <input className="project-name" aria-label={t('project.name')} value={props.name} size={Math.max(8, props.name.length + 1)}

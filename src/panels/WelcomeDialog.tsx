@@ -13,7 +13,7 @@ export function WelcomeDialog({ appearance, onAppearance, onContinue}: {
   const id = useId();
   return <ProjectDialog className="welcome-dialog" title={id} description={`${id}-description`}>
     <header className="project-dialog-heading welcome-heading">
-      <img className="welcome-icon" src="/edigraph.svg" alt="" />
+      <img className="welcome-icon" src={`${import.meta.env.BASE_URL}edigraph.svg`} alt="" />
       <h2 id={id} tabIndex={-1} data-dialog-focus>{t('welcome.title')}</h2>
       <p id={`${id}-description`}>{t('welcome.description')}</p>
     </header>
