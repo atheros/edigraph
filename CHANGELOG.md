@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/atheros/edigraph/compare/v0.2.0...v0.3.0) (2026-12-14)
+
+
+### Features
+
+* release fix ([629e3ca](https://github.com/atheros/edigraph/commit/629e3cafd16545823e652bcd67591fa7859231e5))
+
 ## [0.2.0](https://github.com/atheros/edigraph/compare/v0.1.0...v0.2.0) (2026-12-13)
 
 
