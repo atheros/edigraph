@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Existing version tag to rebuild and attach missing release assets for
+        description: Existing version tag to rebuild and publish with its assets
         type: string
         required: false
 
@@ -61,7 +61,7 @@ jobs:
       release_ref: ${{ needs.prepare.outputs.commit }}
 
   draft:
-    name: Attach GitHub release assets
+    name: Attach and publish GitHub release
     needs: [prepare, build]
     runs-on: ubuntu-24.04
     permissions:
@@ -159,6 +159,31 @@ jobs:
             echo "Release Please did not create a draft for $RELEASE_TAG."
             exit 1
           fi
+      - name: Verify the uploaded files and publish the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mapfile -t assets < "$RUNNER_TEMP/edigraph-release-assets.txt"
+          uploaded=$(gh release view "$RELEASE_TAG" --json assets --jq '.assets[] | select(.state == "uploaded" and .size > 0) | .name')
+          for asset in "${assets[@]}"; do
+            if ! grep -Fxq -- "${asset##*/}" <<< "$uploaded"; then
+              echo "GitHub is missing the completed upload for ${asset##*/}."
+              exit 1
+            fi
+          done
+
+          draft=$(gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft')
+          if [[ "$draft" == true ]]; then
+            gh release edit "$RELEASE_TAG" --draft=false
+          fi
+          url=$(gh release view "$RELEASE_TAG" --json isDraft,url --jq 'select(.isDraft == false).url')
+          if [[ -z "$url" ]]; then
+            echo "$RELEASE_TAG is still a draft."
+            exit 1
+          fi
+          printf 'Published [%s](%s) with all %s build files.\n' "$RELEASE_TAG" "$url" "${#assets[@]}" >> "$GITHUB_STEP_SUMMARY"
 
   propose:
     name: Open or update the release PR
