@@ -14,14 +14,16 @@ Install dependencies with `npm ci` using Node.js 24. Desktop builds also require
 | Script | Output |
 | --- | --- |
 | `npm run build:web` | Static web files in `dist-web/` with relative asset paths, suitable for hosting below any directory. |
-| `npm run build:itch` | `dist-itch/edigraph-<version>-itch.zip` with `index.html` at the archive root. |
+| `npm run build:itch` | `dist-itch/edigraph-<version>-itch.zip` with `index.html` at the archive root, ready for itch.io or static hosting after extraction. |
 | `npm run build:desktop` | Tauri packages for the current host under `src-tauri/target/release/bundle/`. Use `-- --bundles <type>` to select a package format. |
 
-In GitHub Actions, run **Build Edigraph** manually to test all packages before releasing. Pull requests run the tests and web build. Run `npm run release:check` to verify the versions and changelog locally, and `npm run release:notes` to print the notes for the current version.
+In GitHub Actions, run **Build Edigraph** manually to test all packages before releasing. Manual builds and release runs build the web package and all three desktop targets in parallel. Pull requests run the tests and web build. Run `npm run release:check` to verify the versions and changelog locally, and `npm run release:notes` to print the notes for the current version.
 
 For `v0.1.0`, push an annotated `v0.1.0` tag on the release commit. **Release Edigraph** checks the tag and builds the itch.io ZIP, Windows x64 NSIS installer, universal macOS DMG (Apple Silicon and Intel), and Linux x64 `.deb` and AppImage. When the builds pass, it attaches the files and notes to a draft GitHub release.
 
 For later releases, use Conventional Commit titles such as `fix: preserve palette colors` or `feat: add STL export presets` and keep the title in the squash commit. Release Please updates a single release PR with the proposed version in the npm and Cargo files and generates the [changelog](CHANGELOG.md) entry. Review and merge that PR to build its exact merge commit. After all packages build, the workflow tags it and creates the draft release. If a build fails, rerun the failed jobs in that release run.
+
+To rebuild an existing tag and fill in missing downloads on its GitHub release, run **Release Edigraph** from the default branch and enter the tag in `release_tag`. The workflow builds the tagged commit. GitHub allows assets to be added to a published release only if the release is mutable.
 
 In the GitHub repository's **Settings → Actions → General**, enable **Allow GitHub Actions to create and approve pull requests**. If GitHub asks for approval to run checks on the bot PR, approve those checks before merging.
 

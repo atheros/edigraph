@@ -7,6 +7,11 @@ on:
   pull_request:
     types: [closed]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing version tag to rebuild and attach missing release assets for
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -16,6 +21,7 @@ jobs:
     name: Verify release version
     if: >-
       (github.event_name == 'push' && github.ref_type == 'tag') ||
+      (github.event_name == 'workflow_dispatch' && inputs.release_tag != '') ||
       (github.event_name == 'pull_request' && github.event.pull_request.merged &&
        github.event.pull_request.base.ref == github.event.repository.default_branch &&
        github.event.pull_request.head.repo.full_name == github.repository &&
@@ -29,7 +35,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.event.pull_request.merge_commit_sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
@@ -39,11 +45,13 @@ jobs:
         id: release
         shell: bash
         env:
-          EXPECTED_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          EXPECTED_TAG: ${{ inputs.release_tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
         run: |
+          set -euo pipefail
           tag=$(npm run --silent release:check -- "$EXPECTED_TAG")
+          commit=$(git rev-parse HEAD)
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
 
   build:
     name: Build release artifacts
@@ -53,7 +61,7 @@ jobs:
       release_ref: ${{ needs.prepare.outputs.commit }}
 
   draft:
-    name: Create or complete the draft release
+    name: Attach GitHub release assets
     needs: [prepare, build]
     runs-on: ubuntu-24.04
     permissions:
@@ -102,6 +110,9 @@ jobs:
               echo "$RELEASE_TAG already points to a different commit."
               exit 1
             fi
+          elif [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then
+            echo "$RELEASE_TAG is missing."
+            exit 1
           fi
       - name: Tag the merged release PR and create its draft
         if: github.event_name == 'pull_request'
@@ -110,13 +121,14 @@ jobs:
         with:
           target-branch: ${{ github.event.repository.default_branch }}
           skip-github-pull-request: true
-      - name: Attach the builds to the draft release
+      - name: Upload the web and desktop builds
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           CREATED_TAG: ${{ steps.release.outputs.tag_name }}
           CREATED_COMMIT: ${{ steps.release.outputs.sha }}
         run: |
+          set -euo pipefail
           if [[ -n "$CREATED_TAG" && ( "$CREATED_TAG" != "$RELEASE_TAG" || "$CREATED_COMMIT" != "$RELEASE_COMMIT" ) ]]; then
             echo 'Release Please selected a different tag or commit.'
             exit 1
@@ -126,9 +138,20 @@ jobs:
             if [[ "$draft" == true ]]; then
               gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
             else
-              echo "$RELEASE_TAG is already published."
+              uploaded=$(gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name')
+              missing=()
+              for asset in "${assets[@]}"; do
+                if ! grep -Fxq -- "${asset##*/}" <<< "$uploaded"; then
+                  missing+=("$asset")
+                fi
+              done
+              if (( ${#missing[@]} )); then
+                gh release upload "$RELEASE_TAG" "${missing[@]}"
+              else
+                echo "$RELEASE_TAG already has all build assets."
+              fi
             fi
-          elif [[ "$GITHUB_REF_TYPE" == tag ]]; then
+          elif [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then
             notes="$RUNNER_TEMP/edigraph-release-notes.md"
             npm run --silent release:notes > "$notes"
             gh release create "$RELEASE_TAG" "${assets[@]}" --verify-tag --draft --title "$RELEASE_TAG" --notes-file "$notes"
@@ -141,7 +164,7 @@ jobs:
     name: Open or update the release PR
     needs: draft
     if: >-
-      !cancelled() && (needs.draft.result == 'success' ||
+      !cancelled() && !inputs.release_tag && (needs.draft.result == 'success' ||
       ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
        github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch))
     runs-on: ubuntu-24.04
