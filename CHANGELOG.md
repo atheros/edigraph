@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/atheros/edigraph/compare/v0.3.0...v0.4.0) (2026-12-14)
+
+
+### Features
+
+* enhance release workflow to verify and publish GitHub release assets ([b14fd55](https://github.com/atheros/edigraph/commit/b14fd5592923650dc142fabf4a9dfdaa461f1148))
+
 ## [0.3.0](https://github.com/atheros/edigraph/compare/v0.2.0...v0.3.0) (2026-12-14)
 
 
