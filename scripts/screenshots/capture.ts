@@ -1,13 +1,11 @@
-import { existsSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { chromium, type Browser, type Locator, type Page } from 'playwright';
-import { createServer, type ViteDevServer } from 'vite';
+import { pathToFileURL } from 'node:url';
+import type { Browser, Locator, Page } from 'playwright';
 import { THEMES, type Theme } from '../../src/appearance.ts';
+import { root, withScreenshotBrowser } from './browser.ts';
 
-const root = fileURLToPath(new URL('../../', import.meta.url));
 const output = join(root, 'docs', 'screenshots');
 const editorViewport = { width: 1520, height: 920 };
 const promoViewport = { width: 1728, height: 944 };
@@ -26,23 +24,6 @@ const captures: Record<Theme, Capture> = {
   workshop: { label: 'Workshop', mode: 'Light', camera: 'Flat', zoom: -10 },
   arcade: { label: 'Arcade', mode: 'Dark', camera: 'Isometric' },
 };
-
-async function launchBrowser() {
-  const options = {
-    args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
-    ignoreDefaultArgs: ['--hide-scrollbars'],
-  };
-  if (existsSync(chromium.executablePath())) return chromium.launch({ ...options, channel: 'chromium' });
-
-  for (const channel of ['chrome', 'msedge']) {
-    try {
-      return await chromium.launch({ ...options, channel });
-    } catch (error) {
-      if (!(error instanceof Error) || !error.message.includes('is not found at')) throw error;
-    }
-  }
-  throw new Error('Install Chromium with "npx playwright install chromium", or install Chrome or Edge.');
-}
 
 async function orbit(page: Page, canvas: Locator, delta: { x: number; y: number }) {
   const bounds = await canvas.boundingBox();
@@ -139,25 +120,16 @@ async function composePromo(browser: Browser, staging: string) {
 }
 
 const staging = await mkdtemp(join(tmpdir(), 'edigraph-screenshots-'));
-let server: ViteDevServer | undefined;
-let browser: Browser | undefined;
 try {
-  server = await createServer({
-    root,
-    logLevel: 'error',
-    server: { host: '127.0.0.1', port: 4179, strictPort: false, watch: null, hmr: false, open: false },
+  await withScreenshotBrowser(async (browser, url) => {
+    await captureThemes(browser, url, staging);
+    await composePromo(browser, staging);
   });
-  await server.listen();
-  const url = server.resolvedUrls?.local[0];
-  if (!url) throw new Error('Vite did not provide a local URL.');
-  browser = await launchBrowser();
-  await captureThemes(browser, url, staging);
-  await composePromo(browser, staging);
 
   await mkdir(output, { recursive: true });
   const images = [...THEMES.map(theme => `${theme}.png`), promoName];
   await Promise.all(images.map(image => copyFile(join(staging, image), join(output, image))));
   console.log('Updated the screenshots and README banner in docs/screenshots.');
 } finally {
-  await Promise.all([browser?.close(), server?.close(), rm(staging, { recursive: true, force: true })]);
+  await rm(staging, { recursive: true, force: true });
 }

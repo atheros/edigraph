@@ -20,6 +20,7 @@
     "release:notes": "node scripts/check-release.ts --notes",
     "preview": "vite preview --host 127.0.0.1",
     "screenshots": "node scripts/screenshots/capture.ts",
+    "screenshots:itch": "node scripts/screenshots/capture-itch.ts",
     "edigraph-cli": "node src/edigraph-cli.ts",
     "mcp": "node src/mcp.ts",
     "test": "node --test tests/*.test.ts"
@@ -29,7 +30,6 @@
     "@fontsource/ibm-plex-mono": "^5.3.2",
     "@fontsource/ibm-plex-sans": "^5.3.1",
     "@fontsource/jetbrains-mono": "^5.3.1",
-    "@fontsource/silkscreen": "^5.3.1",
     "@fontsource/space-mono": "^5.3.1",
     "@modelcontextprotocol/server": "^2.5.0",
     "@tabler/icons-react": "^3.57.0",
