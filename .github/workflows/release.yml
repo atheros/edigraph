@@ -61,7 +61,7 @@ jobs:
       release_ref: ${{ needs.prepare.outputs.commit }}
 
   draft:
-    name: Attach and publish GitHub release
+    name: Stage and verify the release files
     needs: [prepare, build]
     runs-on: ubuntu-24.04
     permissions:
@@ -71,6 +71,8 @@ jobs:
     concurrency:
       group: release-draft-${{ needs.prepare.outputs.tag }}
       cancel-in-progress: false
+    outputs:
+      itch_files: ${{ steps.files.outputs.itch_files }}
     env:
       RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
       RELEASE_COMMIT: ${{ needs.prepare.outputs.commit }}
@@ -89,6 +91,7 @@ jobs:
           pattern: edigraph-*
           path: release-assets
       - name: Check release files and tag
+        id: files
         shell: bash
         run: |
           shopt -s globstar nullglob
@@ -114,6 +117,16 @@ jobs:
             echo "$RELEASE_TAG is missing."
             exit 1
           fi
+          {
+            echo 'itch_files<<EOF'
+            printf '%s\t%s\n' \
+              html5 "${web[0]##*/}" \
+              windows-x64 "${windows[0]##*/}" \
+              macos-universal "${mac[0]##*/}" \
+              linux-deb "${deb[0]##*/}" \
+              linux-appimage "${appimage[0]##*/}"
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
       - name: Tag the merged release PR and create its draft
         if: github.event_name == 'pull_request'
         id: release
@@ -159,7 +172,7 @@ jobs:
             echo "Release Please did not create a draft for $RELEASE_TAG."
             exit 1
           fi
-      - name: Verify the uploaded files and publish the release
+      - name: Verify the uploaded files
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -174,6 +187,24 @@ jobs:
             fi
           done
 
+  github:
+    name: Publish to GitHub
+    needs: [prepare, draft]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: release-draft-${{ needs.prepare.outputs.tag }}
+      cancel-in-progress: false
+    steps:
+      - name: Publish the verified release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
           draft=$(gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft')
           if [[ "$draft" == true ]]; then
             gh release edit "$RELEASE_TAG" --draft=false
@@ -183,13 +214,103 @@ jobs:
             echo "$RELEASE_TAG is still a draft."
             exit 1
           fi
-          printf 'Published [%s](%s) with all %s build files.\n' "$RELEASE_TAG" "$url" "${#assets[@]}" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Published [%s](%s) with all five build files.\n' "$RELEASE_TAG" "$url" >> "$GITHUB_STEP_SUMMARY"
+
+  itch:
+    name: Publish to itch.io
+    needs: [prepare, draft]
+    if: github.repository == 'atheros/edigraph'
+    runs-on: ubuntu-24.04
+    environment: itch-io
+    permissions:
+      contents: write # Download exact assets while the GitHub release is still a draft.
+    concurrency:
+      group: release-itch
+      cancel-in-progress: false
+    env:
+      ITCH_PROJECT: atheros/edigraph
+      ITCH_FILES: ${{ needs.draft.outputs.itch_files }}
+      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - name: Check for the Butler API key
+        id: credentials
+        shell: bash
+        env:
+          BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
+        run: |
+          if [[ -z "$BUTLER_API_KEY" ]]; then
+            echo 'Skipped itch.io publishing because BUTLER_API_KEY is missing.' | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'configured=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Download the verified release files
+        id: download
+        if: steps.credentials.outputs.configured == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          published=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // ""')
+          if [[ -n "$published" ]]; then
+            latest=$(gh release view --json tagName --jq .tagName)
+            # While a newer draft is being published, the previous release can still be GitHub's latest.
+            version=$(sed -E 's/\+.*$//; s/-/~/' <<< "$RELEASE_TAG")
+            newest=$(printf '%s\n' "$RELEASE_TAG" "$latest" | sed -E 's/\+.*$//; s/-/~/' | sort -V | tail -n 1)
+            if [[ "$latest" != "$RELEASE_TAG" && "$newest" != "$version" ]]; then
+              printf 'Skipped itch.io upload for %s because %s is the latest GitHub release.\n' "$RELEASE_TAG" "$latest" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          fi
+          if [[ -z "$ITCH_FILES" ]]; then
+            echo 'The release did not provide its itch.io file list.'
+            exit 1
+          fi
+          files=()
+          patterns=()
+          while IFS=$'\t' read -r _ file; do
+            files+=("$file")
+            patterns+=(--pattern "$file")
+          done <<< "$ITCH_FILES"
+          gh release download "$RELEASE_TAG" "${patterns[@]}" --dir "$RUNNER_TEMP/itch-assets"
+          for file in "${files[@]}"; do
+            if [[ ! -s "$RUNNER_TEMP/itch-assets/$file" ]]; then
+              echo "The downloaded release file $file is missing or empty."
+              exit 1
+            fi
+          done
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
+      - name: Install itch.io Butler
+        if: steps.download.outputs.ready == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 3 \
+            https://broth.itch.zone/butler/linux-amd64/LATEST/archive/default \
+            --output "$RUNNER_TEMP/itch-butler.zip"
+          unzip -q "$RUNNER_TEMP/itch-butler.zip" -d "$RUNNER_TEMP/itch-butler"
+          chmod +x "$RUNNER_TEMP/itch-butler/butler"
+          "$RUNNER_TEMP/itch-butler/butler" version
+      - name: Push the five release channels
+        if: steps.download.outputs.ready == 'true'
+        shell: bash
+        env:
+          BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
+        run: |
+          set -euo pipefail
+          chmod +x "$RUNNER_TEMP/itch-assets/"*.AppImage
+          while IFS=$'\t' read -r channel file; do
+            "$RUNNER_TEMP/itch-butler/butler" push "$RUNNER_TEMP/itch-assets/$file" \
+              "$ITCH_PROJECT:$channel" --userversion "${RELEASE_TAG#v}"
+            printf 'Uploaded %s to itch.io channel `%s`.\n' "$file" "$channel" >> "$GITHUB_STEP_SUMMARY"
+          done <<< "$ITCH_FILES"
 
   propose:
     name: Open or update the release PR
-    needs: draft
+    needs: github
     if: >-
-      !cancelled() && !inputs.release_tag && (needs.draft.result == 'success' ||
+      !cancelled() && !inputs.release_tag && (needs.github.result == 'success' ||
       ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
        github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch))
     runs-on: ubuntu-24.04
