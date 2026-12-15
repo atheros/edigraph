@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.1](https://github.com/atheros/edigraph/compare/v0.5.0...v0.5.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* deploy itch.io releases from the default branch ([2a6652c](https://github.com/atheros/edigraph/commit/2a6652c5c3dda5e96ef3b556b3fbaf10a2fbf004))
+
 ## [0.5.0](https://github.com/atheros/edigraph/compare/v0.4.0...v0.5.0) (2026-12-15)
 
 
