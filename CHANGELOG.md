@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.0](https://github.com/atheros/edigraph/compare/v0.4.0...v0.5.0) (2026-12-15)
+
+
+### Features
+
+* changed font in arcade theme from silkscreen to space mono ([02ca040](https://github.com/atheros/edigraph/commit/02ca0401166674a8bb0510af4738d66b48dbb250))
+* save confirmation on quit and restore ([3f2f8e3](https://github.com/atheros/edigraph/commit/3f2f8e3b07572c55319a9a73ea1adea9610509bf))
+
 ## [0.4.0](https://github.com/atheros/edigraph/compare/v0.3.0...v0.4.0) (2026-12-14)
 
 
