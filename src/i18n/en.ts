@@ -3,6 +3,8 @@ import { diagnosticMessages } from '../core/diagnostics.ts';
 export const en = {
   ...diagnosticMessages,
 
+  'app.autosaveFailed': 'Could not autosave the project.',
+  'app.closeFailed': 'Could not close Edigraph.',
   'app.editWorkerStopped': 'The editing preview worker stopped.',
   'app.errorDetails': '{message} {details}',
   'app.exported': 'Exported {filename}',
@@ -12,10 +14,14 @@ export const en = {
   'app.openFailed': 'Could not open the project.',
   'app.printFailed': 'Could not build the print preview.',
   'app.printWorkerStopped': 'The print preview worker stopped.',
+  'app.projectRecovered': 'Unsaved changes were recovered. Save the project to keep them.',
   'app.projectSaved': 'Project saved',
   'app.recentFailed': 'Could not open the recent project.',
+  'app.recoveryClearFailed': 'Could not remove the recovery copy.',
+  'app.recoveryReadFailed': 'Could not restore the recovery copy.',
   'app.referenceFailed': 'Could not open reference image “{filename}”.',
   'app.saveFailed': 'Could not save the project.',
+  'app.savedRecoveryClearFailed': 'The project was saved, but its recovery copy could not be removed.',
 
   'common.add': 'Add',
   'common.all': 'All',
@@ -229,6 +235,7 @@ export const en = {
   'project.new': 'New project',
   'project.open': 'Open project…',
   'project.openShortcut': 'Open project (Ctrl+O)',
+  'project.saveBeforeQuit': 'Save your changes before quitting?',
   'project.saveChanges': 'Save your changes?',
   'project.saved': 'Saved',
   'project.saveShortcut': 'Save project (Ctrl+S)',

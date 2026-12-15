@@ -1,6 +1,8 @@
 import type { MessageKey } from './translate.ts';
 
 export const pl = {
+  'app.autosaveFailed': 'Nie udało się automatycznie zapisać projektu.',
+  'app.closeFailed': 'Nie udało się zamknąć programu Edigraph.',
   'app.editWorkerStopped': 'Proces podglądu edycji przestał działać.',
   'app.errorDetails': '{message} {details}',
   'app.exported': 'Wyeksportowano plik {filename}',
@@ -10,10 +12,14 @@ export const pl = {
   'app.openFailed': 'Nie udało się otworzyć projektu.',
   'app.printFailed': 'Nie udało się utworzyć podglądu wydruku.',
   'app.printWorkerStopped': 'Proces podglądu wydruku przestał działać.',
+  'app.projectRecovered': 'Odzyskano niezapisane zmiany. Zapisz projekt, aby je zachować.',
   'app.projectSaved': 'Projekt zapisany',
   'app.recentFailed': 'Nie udało się otworzyć ostatniego projektu.',
+  'app.recoveryClearFailed': 'Nie udało się usunąć kopii odzyskiwania.',
+  'app.recoveryReadFailed': 'Nie udało się przywrócić kopii odzyskiwania.',
   'app.referenceFailed': 'Nie udało się otworzyć obrazu referencyjnego „{filename}”.',
   'app.saveFailed': 'Nie udało się zapisać projektu.',
+  'app.savedRecoveryClearFailed': 'Zapisano projekt, ale nie udało się usunąć kopii odzyskiwania.',
 
   'common.add': 'Dodaj',
   'common.all': 'Wszystko',
@@ -270,6 +276,7 @@ export const pl = {
   'project.new': 'Nowy projekt',
   'project.open': 'Otwórz projekt…',
   'project.openShortcut': 'Otwórz projekt (Ctrl+O)',
+  'project.saveBeforeQuit': 'Zapisać zmiany przed zakończeniem pracy?',
   'project.saveChanges': 'Zapisać zmiany?',
   'project.saved': 'Zapisano',
   'project.saveShortcut': 'Zapisz projekt (Ctrl+S)',

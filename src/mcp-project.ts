@@ -13,8 +13,8 @@ export type ProjectEdit = {
 };
 export type ProjectEditor = {
   snapshot: () => OpenProject;
-  markSaved: (documentKey: string) => void;
-  load: (project: Project, replaceUnsaved: boolean) => void;
+  markSaved: (documentKey: string) => void | Promise<void>;
+  load: (project: Project, replaceUnsaved: boolean) => void | Promise<void>;
   inspect: () => VoxelModel;
   edit: <T>(operation: (context: ProjectEdit) => T) => T;
 };

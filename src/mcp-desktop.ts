@@ -40,7 +40,7 @@ export async function handleDesktopMcp(request: DesktopRequest, endpoint: string
       ...editor,
       load(project, replaceUnsaved) {
         signal.throwIfAborted();
-        editor.load(project, replaceUnsaved);
+        return editor.load(project, replaceUnsaved);
       },
       edit(operation) {
         signal.throwIfAborted();

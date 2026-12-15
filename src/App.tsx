@@ -1,8 +1,9 @@
 import { useLanguage } from './i18n/LanguageProvider.tsx';
 import { message, describeError, renderMessage, type UiMessage } from './i18n/messages.ts';
-import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { isTauri } from '@tauri-apps/api/core';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { applyAppearance, completeWelcome, hasCompletedWelcome, loadAppearance, resolveMode, saveAppearance, systemDark,
   type Appearance } from './appearance.ts';
 import { Notice } from './components/Notice.tsx';
@@ -36,6 +37,7 @@ import { Workspace } from './panels/Workspace.tsx';
 import { readReferenceImage, type ReferenceImage } from './referenceImage.ts';
 import { projectThumbnail } from './projectThumbnail.ts';
 import { listRecentProjects, readRecentProject, rememberRecentProject, type RecentProject } from './recentProjects.ts';
+import { AUTOSAVE_DELAY, clearRecovery, readRecovery, writeRecovery } from './projectRecovery.ts';
 import { ThemeContext } from './ThemeContext.ts';
 import { useVoxelSelection } from './useVoxelSelection.ts';
 import { usePrintFeatures } from './usePrintFeatures.ts';
@@ -45,8 +47,8 @@ import type { EditReply, EditRequest } from './workers/edit.worker.ts';
 import type { PrintReply, PrintRequest } from './workers/print.worker.ts';
 
 const emptyMeshes = new Map<string, DisplayMesh>();
-type ProjectAction = 'new' | 'open';
-type AppStage = 'welcome' | 'picker' | 'editor';
+type ProjectAction = 'new' | 'open' | 'quit';
+type AppStage = 'starting' | 'welcome' | 'picker' | 'editor';
 
 function updateChunks(prev: Map<string, DisplayMesh>, result: [string, DisplayMesh][], reset: boolean) {
   if (!result.length && !reset) return prev;
@@ -87,13 +89,16 @@ export function App() {
   const swatches = model.current.palette;
   const generation = useRef(0);
   const [appearance, setAppearance, appearanceKey] = useAppearance();
-  const [stage, setStage] = useState<AppStage>(() => hasCompletedWelcome() ? 'picker' : 'welcome');
+  const [stage, setStage] = useState<AppStage>('starting');
   const [hasProject, setHasProject] = useState(false);
   const [recent, setRecent] = useState<RecentProject[]>();
   const [projectAction, setProjectAction] = useState<ProjectAction | null>(null);
   const [dialogError, setDialogError] = useState<UiMessage>();
   const [filePending, setFilePending] = useState(false);
   const fileBusy = useRef(false);
+  const autosaveTimer = useRef<number | undefined>(undefined);
+  const recoveryExists = useRef(false);
+  const recoveryCleanup = useRef<Promise<void> | undefined>(undefined);
   const [revision, setRevision] = useState(0);
   const [voxelRevision, setVoxelRevision] = useState(0);
   const [, refreshHistory] = useState(0);
@@ -135,6 +140,7 @@ export function App() {
   // Saved state: the document is clean while it matches what was last saved or loaded.
   const documentKey = JSON.stringify([buildKey, name, profile.name, profile.colorMode, magnetDefaults, keychainDefaults, swatches]);
   const [savedKey, setSavedKey] = useState(documentKey);
+  const dirty = hasProject && savedKey !== documentKey;
   const markClean = useRef(false);
   useLayoutEffect(() => {
     if (!markClean.current) return;
@@ -146,6 +152,83 @@ export function App() {
 
   useEffect(() => {
     void listRecentProjects().then(setRecent, () => setRecent([]));
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void readRecovery().then(project => {
+      if (!active) return;
+      if (project) {
+        recoveryExists.current = true;
+        replaceProject(project, true);
+        setStatus(message('app.projectRecovered'));
+      } else {
+        setStage(hasCompletedWelcome() ? 'picker' : 'welcome');
+      }
+    }).catch(error => {
+      if (!active) return;
+      setDialogError(describeError(message('app.recoveryReadFailed'), error));
+      setStage(hasCompletedWelcome() ? 'picker' : 'welcome');
+    });
+    return () => { active = false; };
+  }, []);
+
+  function discardRecovery() {
+    window.clearTimeout(autosaveTimer.current);
+    if (recoveryExists.current) {
+      recoveryExists.current = false;
+      recoveryCleanup.current = clearRecovery().catch(error => {
+        recoveryExists.current = true;
+        throw error;
+      });
+    }
+    return recoveryCleanup.current;
+  }
+
+  useLayoutEffect(() => {
+    if (!dirty) {
+      void discardRecovery()?.catch(error => setStatus(describeError(message('app.recoveryClearFailed'), error)));
+      return;
+    }
+    let active = true;
+    const timer = window.setTimeout(() => {
+      recoveryExists.current = true;
+      void writeRecovery(projectSnapshot()).catch(error => {
+        if (active) setStatus(describeError(message('app.autosaveFailed'), error));
+      });
+    }, AUTOSAVE_DELAY);
+    autosaveTimer.current = timer;
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [dirty, documentKey]);
+
+  useLayoutEffect(() => {
+    if (!dirty || isTauri()) return;
+    function beforeUnload(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+    window.addEventListener('beforeunload', beforeUnload);
+    return () => window.removeEventListener('beforeunload', beforeUnload);
+  }, [dirty]);
+
+  const requestClose = useEffectEvent(() => requestProjectAction('quit'));
+  useEffect(() => {
+    if (!isTauri()) return;
+    let active = true;
+    const listener = getCurrentWindow().onCloseRequested(event => {
+      event.preventDefault();
+      if (active) requestClose();
+    });
+    void listener.catch(error => {
+      if (active) setStatus(describeError(message('app.closeFailed'), error));
+    });
+    return () => {
+      active = false;
+      void listener.then(unlisten => unlisten(), () => undefined);
+    };
   }, []);
 
   function sendMeshes(keys: Iterable<string>, reset = false) {
@@ -262,7 +345,7 @@ export function App() {
     return () => window.clearTimeout(handle);
   }, [buildKey]);
 
-  function replaceProject(project: Project) {
+  function replaceProject(project: Project, recovered = false) {
     selection.clear();
     attachments.reset();
     if (isFeatureTool(tool)) setTool('cursor');
@@ -290,7 +373,7 @@ export function App() {
     setHasProject(true);
     setStage('editor');
     settings.current = { ...settings.current, profile: project.profile, activeLayer: null };
-    markClean.current = true;
+    markClean.current = !recovered;
     sendMeshes(model.current.chunkKeys, true);
   }
 
@@ -443,6 +526,14 @@ export function App() {
       const bytes = writeProject(project);
       const path = await saveBytes(bytes, `${safeName(name)}.edigraph`, 'application/json');
       if (path === null) return false;
+      try {
+        await discardRecovery();
+      } catch (error) {
+        const issue = describeError(message('app.savedRecoveryClearFailed'), error);
+        if (inDialog) setDialogError(issue);
+        else setStatus(issue);
+        return false;
+      }
       setSavedKey(documentKey);
       setStatus(message('app.projectSaved'));
       await recordProject(path, project, new TextDecoder().decode(bytes));
@@ -455,14 +546,21 @@ export function App() {
     setStage('picker');
   }
   function performProjectAction(action: ProjectAction) {
+    if (action === 'quit') {
+      void projectFileOperation(async () => {
+        await discardRecovery();
+        await getCurrentWindow().destroy();
+      }, message('app.closeFailed'), projectAction === 'quit');
+      return;
+    }
     setProjectAction(null);
     setDialogError(undefined);
     if (action === 'new') setStage('picker');
     else void browseProject();
   }
   function requestProjectAction(action: ProjectAction) {
-    if (fileBusy.current) return;
-    if (savedKey === documentKey) performProjectAction(action);
+    if (fileBusy.current || projectAction === action) return;
+    if (!dirty) performProjectAction(action);
     else {
       setDialogError(undefined);
       setProjectAction(action);
@@ -503,21 +601,31 @@ export function App() {
   const mcp = useDesktopMcp({
     snapshot: () => {
       requireMcpProject();
-      return { project: projectSnapshot(), key: buildKey, documentKey, dirty: savedKey !== documentKey };
+      return { project: projectSnapshot(), key: buildKey, documentKey, dirty };
     },
     inspect: requireMcpProject,
-    markSaved(key) {
-      if (key !== documentKey) return;
-      setSavedKey(key);
-      setStatus(message('app.projectSaved'));
+    async markSaved(key) {
+      if (key !== documentKey || fileBusy.current) return;
+      const saved = await projectFileOperation(async () => {
+        await discardRecovery();
+        setSavedKey(key);
+        setStatus(message('app.projectSaved'));
+        return true;
+      }, message('app.savedRecoveryClearFailed'), false);
+      if (!saved) throw new Error(t('app.savedRecoveryClearFailed'));
     },
-    load(project, replaceUnsaved) {
-      if (stage === 'welcome' || projectAction || fileBusy.current) throw new Error('Finish the open dialog before loading a project.');
+    async load(project, replaceUnsaved) {
+      if (stage === 'starting' || stage === 'welcome' || projectAction || fileBusy.current) throw new Error('Finish the open dialog before loading a project.');
       if (drawingStroke.current || selection.pasting) throw new Error('Finish the current edit before opening another project.');
-      if (!replaceUnsaved && savedKey !== documentKey) {
+      if (!replaceUnsaved && dirty) {
         throw new Error('Save the current document or set replaceUnsaved to true.');
       }
-      flushSync(() => replaceProject(project));
+      const loaded = await projectFileOperation(async () => {
+        await discardRecovery();
+        flushSync(() => replaceProject(project));
+        return true;
+      }, message('app.openFailed'), stage === 'picker');
+      if (!loaded) throw new Error(t('app.openFailed'));
     },
     edit(operation) {
       const current = requireMcpProject();
@@ -548,10 +656,17 @@ export function App() {
     },
     print: runMcpPrint,
   });
+  async function chooseProject(project: Project) {
+    await projectFileOperation(async () => {
+      await discardRecovery();
+      replaceProject(project);
+    }, message('app.openFailed'), true);
+  }
   async function loadProjectFile(path: string, text: string) {
     const project = readProject(text);
-    await recordProject(path, project, text);
+    await discardRecovery();
     replaceProject(project);
+    await recordProject(path, project, text);
   }
   async function browseProject() {
     if (fileBusy.current) return;
@@ -715,7 +830,7 @@ export function App() {
       event.dataTransfer.dropEffect = 'none';
     }}
     onDrop={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }}>
-    <TopBar name={name} onRename={setName} saved={savedKey === documentKey}
+    <TopBar name={name} onRename={setName} saved={!dirty}
       onNew={() => requestProjectAction('new')} onOpen={() => requestProjectAction('open')} onSave={() => void saveProject()}
       canUndo={model.current.canUndo || selection.pasting} canRedo={model.current.canRedo} onUndo={undo} onRedo={redo}
       exportMenu={{
@@ -748,17 +863,17 @@ export function App() {
   if (!hasProject) editor = <main className="startup-background" />;
 
   let dialog = null;
-  if (stage === 'welcome') {
+  if (projectAction) {
+    dialog = <UnsavedProjectDialog name={name} quitting={projectAction === 'quit'} busy={filePending} error={renderMessage(dialogError, translations)}
+      onCancel={() => setProjectAction(null)} onDiscard={() => performProjectAction(projectAction)}
+      onSave={() => void saveBeforeProjectAction()} />;
+  } else if (stage === 'welcome') {
     dialog = <WelcomeDialog appearance={appearance} onAppearance={setAppearance} onContinue={continueWelcome} />;
   } else if (stage === 'picker' && recent) {
     let closePicker: (() => void) | undefined;
     if (hasProject) closePicker = () => setStage('editor');
-    dialog = <ModelPicker recent={recent} busy={filePending} error={renderMessage(dialogError, translations)} onChoose={replaceProject}
+    dialog = <ModelPicker recent={recent} busy={filePending} error={renderMessage(dialogError, translations)} onChoose={project => void chooseProject(project)}
       onRecent={entry => void openRecentProject(entry)} onBrowse={() => void browseProject()} onDismiss={closePicker} />;
-  } else if (projectAction) {
-    dialog = <UnsavedProjectDialog name={name} busy={filePending} error={renderMessage(dialogError, translations)}
-      onCancel={() => setProjectAction(null)} onDiscard={() => performProjectAction(projectAction)}
-      onSave={() => void saveBeforeProjectAction()} />;
   }
 
   return <ThemeContext.Provider value={appearance.theme}>

@@ -90,10 +90,10 @@ export function createEdigraphServer(access: Access) {
     description: 'Open a blank document. Save any changes first or set replaceUnsaved to true.',
     inputSchema: z.strictObject({ name: z.string().optional(), replaceUnsaved: z.boolean().optional() }),
     annotations: mutation,
-  }, ({ name, replaceUnsaved = false }) => {
+  }, async ({ name, replaceUnsaved = false }) => {
     const project = blankProject();
     if (name !== undefined) project.name = name;
-    editor.load(project, replaceUnsaved);
+    await editor.load(project, replaceUnsaved);
     return result({ name: project.name, columnCount: 0 });
   });
 
@@ -103,7 +103,7 @@ export function createEdigraphServer(access: Access) {
     annotations: mutation,
   }, async ({ projectPath, replaceUnsaved = false }) => {
     const { project } = await access.snapshot(projectPath);
-    editor.load(project, replaceUnsaved);
+    await editor.load(project, replaceUnsaved);
     return result({ name: project.name, columnCount: project.cells.length });
   });
 
@@ -116,7 +116,7 @@ export function createEdigraphServer(access: Access) {
     const { project, documentKey } = editor.snapshot();
     const bytes = writeProject(project);
     const path = await access.write(outputPath, bytes);
-    editor.markSaved(documentKey);
+    await editor.markSaved(documentKey);
     return result({ outputPath: path, bytesWritten: bytes.byteLength });
   });
 
