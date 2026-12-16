@@ -3,6 +3,8 @@
 Edigraph is a voxel editor for 3D-printable reliefs.
 Stack voxels to build raised details, like lettering on a flat-backed fridge magnet.
 
+**[Try Edigraph online](https://atheros.itch.io/edigraph)**
+
 ![The Edigraph Darkroom, Workshop, and Arcade themes showing the same alpine relief in the editor and print preview](docs/screenshots/edigraph-promo.png)
 
 Full-size screenshots · [Darkroom](docs/screenshots/darkroom.png) · [Workshop](docs/screenshots/workshop.png) · [Arcade](docs/screenshots/arcade.png)
