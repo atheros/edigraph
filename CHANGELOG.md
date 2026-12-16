@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.0](https://github.com/atheros/edigraph/compare/v0.5.1...v0.6.0) (2026-12-16)
+
+
+### Features
+
+* 3d view is the default now ([ec6a605](https://github.com/atheros/edigraph/commit/ec6a60580cd0d15b6d1e307e7d99fb20963f2747))
+* improved save / save as handling ([3e642c8](https://github.com/atheros/edigraph/commit/3e642c87d520430f8a8c41d2aefbb6bfd8177267))
+
 ## [0.5.1](https://github.com/atheros/edigraph/compare/v0.5.0...v0.5.1) (2026-12-16)
 
 
