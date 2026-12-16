@@ -198,6 +198,11 @@
   [data-theme="darkroom"] .tool-tile { height: 34px; }
 }
 
+@media (max-height: 680px) {
+  [data-theme="darkroom"] .tool-grid { gap: 2px; }
+  [data-theme="darkroom"] .tool-tile { height: 28px; }
+}
+
 @media (max-width: 1180px) {
   [data-theme="darkroom"] { --print-w: 288px; }
   [data-theme="darkroom"] .workspace-hint { display: none; }

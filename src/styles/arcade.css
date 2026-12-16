@@ -102,9 +102,11 @@
   & .tool-tile[aria-pressed="true"] { background: var(--cyan); color: var(--on-bright); box-shadow: inset -3px -3px 0 var(--cyan-dark), inset 3px 3px 0 var(--cyan-light); }
 
   & .selection-panel { flex: none; --dot: var(--cyan); }
-  & .selection-panel .selection-options { padding: 8px 10px; }
+  & .selection-panel .selection-options { padding: 5px 8px; }
   & .selection-options .segments { gap: 4px; }
-  & .selection-options .segments button { height: 26px; padding: 0 7px; }
+  & .selection-options .segments button {
+    height: auto; min-height: 26px; padding: 3px 4px; white-space: normal; font: 700 10px/12px var(--font-mono);
+  }
   & .selection-options .layer-field input { width: 43px; }
   & .workspace-selection { padding: 6px 12px; border-bottom: 3px solid var(--title); }
   & .workspace-selection:empty { display: none; }
@@ -243,13 +245,26 @@
   [data-theme="arcade"] .app { padding: 0 12px 12px; column-gap: 16px; }
   [data-theme="arcade"] .topbar { margin: 0 -12px; }
   [data-theme="arcade"] .segments button svg, [data-theme="arcade"] .workspace-hint { display: none; }
-  [data-theme="arcade"] .swatches { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  [data-theme="arcade"] .swatches { column-gap: 4px; padding-inline: 8px; }
 }
 
-@media (max-height: 760px) {
+@media (max-height: 820px) {
   [data-theme="arcade"] {
     & .tool-dock { gap: 14px; }
     & .tool-grid { gap: 6px; padding: 8px; }
     & .tool-tile { height: 48px; gap: 3px; }
+  }
+}
+
+/* Leave a scrollable row of swatches below the selection controls in short embeds. */
+@media (max-height: 700px) {
+  [data-theme="arcade"] {
+    & .app, & .tool-dock { row-gap: 12px; }
+    & .tool-grid { gap: 4px; padding: 6px; }
+    & .tool-tile { height: 38px; gap: 0; line-height: 14px; }
+    & .tool-tile svg { width: 18px; height: 18px; }
+    & .color-slots { padding-top: 10px; }
+    & .color-chip { height: 30px; }
+    & .swatches { padding-block: 10px 6px; }
   }
 }
