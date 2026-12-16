@@ -1,6 +1,6 @@
 import { PROJECT_STORE, projectDatabase, readProjectStorage } from './projectStorage.ts';
 
-export type RecentProject = { id: string; name: string; filename: string; thumbnail?: string };
+export type RecentProject = { id: string; name: string; filename: string; thumbnail?: string; handle?: FileSystemFileHandle };
 
 const LIST = 'recent';
 const LIMIT = 20;

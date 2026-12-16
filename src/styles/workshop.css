@@ -41,6 +41,7 @@
   & .save-state { gap: 6px; color: var(--muted); text-transform: uppercase; }
   & .save-dot { width: 7px; height: 7px; background: var(--accent); }
   & .save-state.saved .save-dot { background: var(--ink); }
+  & .save-trigger[aria-expanded="true"] { background: var(--hover); }
   & .topbar-actions { flex: 1; min-width: max-content; }
   & .topbar .icon-button { width: 48px; border-right: 1px solid var(--rule); }
   & .topbar .icon-button:hover:not(:disabled), & .icon-button:hover:not(:disabled) { background: var(--hover); }
@@ -186,9 +187,12 @@
   & .notice { background: var(--inv-bg); color: var(--inv-ink); font-family: var(--font-mono); box-shadow: var(--pop-shadow); }
 }
 
+@media (max-width: 1500px) {
+  [data-theme="workshop"] .segments-caption { display: none; }
+  [data-theme="workshop"] .view-controls .segments button { padding-inline: 8px; }
+}
 @media (max-width: 1280px) {
   [data-theme="workshop"] { --dock-w: 196px; --print-w: 300px; }
-  [data-theme="workshop"] .segments-caption, [data-theme="workshop"] .save-state { display: none; }
   [data-theme="workshop"] .topbar .icon-button { width: 40px; }
   [data-theme="workshop"] .view-controls .segments button svg { display: none; }
   [data-theme="workshop"] .export-control { flex-basis: 120px; }
@@ -196,7 +200,6 @@
 @media (max-width: 1060px) {
   [data-theme="workshop"] { --dock-w: 168px; --print-w: 260px; }
   [data-theme="workshop"] .topbar .icon-button { width: 34px; }
-  [data-theme="workshop"] .view-controls .segments button { padding: 0 8px; }
   [data-theme="workshop"] .export-control { flex-basis: 96px; }
   [data-theme="workshop"] .export-button svg { display: none; }
   [data-theme="workshop"] .status-cell { display: none; }
@@ -207,4 +210,9 @@
   [data-theme="workshop"] .document { padding-inline: 8px; }
   [data-theme="workshop"] .topbar .layer-field { padding-inline: 7px; }
   [data-theme="workshop"] .topbar .layer-field input { width: 44px; }
+}
+@media (max-width: 800px) {
+  [data-theme="workshop"] .identity { display: none; }
+  [data-theme="workshop"] .view-controls .segments button { padding-inline: 5px; }
+  [data-theme="workshop"] .save-menu { left: 0; right: auto; }
 }

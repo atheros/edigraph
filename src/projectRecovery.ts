@@ -3,14 +3,19 @@ import { readProject, writeProject, type Project } from './core/model.ts';
 import { PROJECT_STORE, projectDatabase, readProjectStorage } from './projectStorage.ts';
 
 export const AUTOSAVE_DELAY = 3_000;
+export const MAX_RECOVERY_DELAY = 30_000;
+export type Recovery = { project: Project; source?: string };
 const RECOVERY_KEY = 'recovery';
 let pending = Promise.resolve();
 
-export async function readRecovery() {
+export async function readRecovery(): Promise<Recovery | undefined> {
   const text = isTauri()
     ? await invoke<string | null>('read_project_recovery')
     : await readProjectStorage<string>(RECOVERY_KEY);
-  return text == null ? undefined : readProject(text);
+  if (text == null) return;
+  // Older recovery files contain only the project.
+  const { recoverySource: source, ...project } = readProject(text) as Project & { recoverySource?: unknown };
+  return { project, source: typeof source === 'string' ? source : undefined };
 }
 
 // A manual save or discard must run after any autosave already writing.
@@ -32,9 +37,10 @@ async function updateBrowserRecovery(text?: string) {
   });
 }
 
-export function writeRecovery(project: Project) {
+export function writeRecovery(project: Project, source?: string) {
   return enqueue(() => {
-    const bytes = writeProject(project);
+    const snapshot = { ...project, recoverySource: source };
+    const bytes = writeProject(snapshot);
     if (isTauri()) return invoke<void>('write_project_recovery', bytes);
     return updateBrowserRecovery(new TextDecoder().decode(bytes));
   });

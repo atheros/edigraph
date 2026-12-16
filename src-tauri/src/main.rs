@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod mcp;
+mod project_file;
 mod recovery;
 
 fn main() {
@@ -15,6 +16,8 @@ fn main() {
             mcp::mcp_respond,
             mcp::mcp_read_project,
             mcp::mcp_write_file,
+            project_file::read_project_file,
+            project_file::write_project_file,
             recovery::read_project_recovery,
             recovery::write_project_recovery,
             recovery::clear_project_recovery,

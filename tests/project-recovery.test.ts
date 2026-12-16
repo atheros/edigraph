@@ -38,4 +38,13 @@ test('clearing recovery waits for an autosave already writing', async context =>
 
   await Promise.all([autosave, discard]);
   assert.equal(await readRecovery(), undefined);
+  await writeRecovery(project, 'C:/Models/Tree.edigraph');
+  const restored = await readRecovery();
+  assert.equal(restored?.source, 'C:/Models/Tree.edigraph');
+  assert.equal(restored?.project.name, project.name);
+  assert.ok(!('recoverySource' in restored!.project));
+  recoveryFile = JSON.stringify(project);
+  const legacy = await readRecovery();
+  assert.equal(legacy?.source, undefined);
+  assert.equal(legacy?.project.name, project.name);
 });

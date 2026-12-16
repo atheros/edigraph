@@ -1,4 +1,6 @@
 import { strToU8, zipSync } from 'fflate';
+import { DiagnosticError } from '../core/diagnostics.ts';
+import type { PaletteEntry } from '../core/model.ts';
 import type { PrintMesh } from '../core/print.ts';
 
 export function escapeXml(value: string) {
@@ -7,6 +9,16 @@ export function escapeXml(value: string) {
 }
 
 export const hexColor = (color: number) => `#${color.toString(16).padStart(6, '0').toUpperCase()}`;
+
+export function materialParts(mesh: PrintMesh, palette: readonly PaletteEntry[]) {
+  if (!mesh.parts?.length) throw new DiagnosticError('diagnostic.exportNoParts');
+  const names = new Map(palette.map(({ color, name }) => [color.toUpperCase(), name]));
+  return mesh.parts.map(part => {
+    const color = part.kind === 'base' ? '#000000' : hexColor(part.color);
+    const name = part.kind === 'base' ? 'Base' : names.get(color) || color;
+    return { positions: part.positions, indices: part.indices, color, name: escapeXml(name) };
+  });
+}
 
 export function modelStart(title: string, profile: 'basic' | 'multi-part' | 'multi-extruder') {
   let extension = '';

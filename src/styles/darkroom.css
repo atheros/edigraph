@@ -36,7 +36,7 @@
   /* Top bar: breadcrumb left, view controls centered, actions right */
   & .topbar { gap: 12px; padding: 0 12px 0 14px; background: var(--panel); border-bottom: 1px solid var(--line); }
   & .topbar-start { flex: 1 1 0; gap: 12px; }
-  & .identity { gap: 8px; color: var(--muted); }
+  & .identity { flex: none; gap: 8px; color: var(--muted); }
   & .brand { margin-left: 4px; }
   & .document { gap: 8px; }
   & .crumb-separator { color: var(--muted); }
@@ -45,6 +45,10 @@
   & .save-state { gap: 6px; height: 22px; padding: 0 8px; border-radius: 999px; background: var(--raised); color: var(--soft); font-size: 12px; }
   & .save-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
   & .save-state.saved .save-dot { background: var(--accent); }
+  & .save-control { gap: 1px; }
+  & .save-control .icon-button:first-child { border-radius: 8px 3px 3px 8px; }
+  & .save-control .save-trigger { border-radius: 3px 8px 8px 3px; box-shadow: -1px 0 var(--divider); }
+  & .save-trigger[aria-expanded="true"] { background: var(--raised); }
   & .topbar-center { flex: none; }
   & .topbar-actions { flex: 1 1 0; min-width: max-content; justify-content: flex-end; gap: 4px; }
   & .file-actions, & .history-actions { gap: 4px; }
@@ -206,7 +210,8 @@
 @media (max-width: 1180px) {
   [data-theme="darkroom"] { --print-w: 288px; }
   [data-theme="darkroom"] .workspace-hint { display: none; }
-  [data-theme="darkroom"] .brand, [data-theme="darkroom"] .crumb-separator, [data-theme="darkroom"] .save-state { display: none; }
+  [data-theme="darkroom"] .brand, [data-theme="darkroom"] .crumb-separator { display: none; }
+  [data-theme="darkroom"] .save-state { padding: 0; background: none; }
 }
 @media (max-width: 960px) {
   [data-theme="darkroom"] { --print-w: 250px; }
@@ -225,4 +230,8 @@
     & .topbar .segments button { padding-inline: 7px; }
     & .topbar .layer-field input { width: 40px; }
   }
+}
+@media (max-width: 800px) {
+  [data-theme="darkroom"] .identity { display: none; }
+  [data-theme="darkroom"] .topbar .segments button { padding-inline: 5px; }
 }

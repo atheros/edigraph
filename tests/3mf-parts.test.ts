@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { strFromU8, unzipSync } from 'fflate';
-import { exampleProject } from '../src/core/model.ts';
+import { DEFAULT_PROFILE, exampleProject } from '../src/core/model.ts';
 import { buildPrintMesh } from '../src/core/print.ts';
 import { write3mfParts } from '../src/exporters/3mf-parts.ts';
-import { close } from './fixtures.ts';
+import { close, column } from './fixtures.ts';
 
 function volume({ positions: p, indices }: { positions: Float64Array; indices: Uint32Array }) {
   let result = 0;
@@ -28,7 +28,7 @@ test('PrusaSlicer 3MF writes one build item with contiguous, independently index
   assert.ok(parts.every(part => volume(part) > 0));
   close(parts.reduce((sum, part) => sum + volume(part), 0), volume(mesh));
 
-  const files = unzipSync(write3mfParts(mesh, name, [{ color: '#292631', name: 'Matte & "Dark"' }]));
+  const files = unzipSync(write3mfParts(mesh, name, [{ color: '#197345', name: 'Matte & "Green"' }]));
   const xml = strFromU8(files['3D/3dmodel.model']);
   const config = strFromU8(files['Metadata/Slic3r_PE_model.config']);
   const ranges = [...config.matchAll(/<volume firstid="(\d+)" lastid="(\d+)">/g)];
@@ -36,7 +36,8 @@ test('PrusaSlicer 3MF writes one build item with contiguous, independently index
   assert.equal(ranges.length, parts.length);
   assert.match(xml, /<build><item objectid="1"\/><\/build>/);
   const names = [...config.matchAll(/key="name" value="([^"]*)"/g)].slice(1).map(match => match[1]);
-  assert.equal(names[parts.findIndex(part => part.color === 0x292631)], 'Matte &amp; &quot;Dark&quot;');
+  assert.equal(names[parts.findIndex(part => part.kind === 'base')], 'Base');
+  assert.equal(names[parts.findIndex(part => part.color === 0x197345)], 'Matte &amp; &quot;Green&quot;');
   assert.equal(names[parts.findIndex(part => part.color === 0xeb404b)], '#EB404B');
   let triangleOffset = 0;
   let vertexOffset = 0;
@@ -53,6 +54,16 @@ test('PrusaSlicer 3MF writes one build item with contiguous, independently index
     vertexOffset += part.positions.length / 3;
   }
   assert.equal(triangles.length, triangleOffset);
+});
+
+test('PrusaSlicer keeps a matching base and relief in separate named volumes', async () => {
+  const color = DEFAULT_PROFILE.baseColor;
+  const mesh = await buildPrintMesh([column(0, 0, color)], DEFAULT_PROFILE, undefined, true);
+  const files = unzipSync(write3mfParts(mesh, 'Badge', [{ color, name: 'Charcoal' }]));
+  const config = strFromU8(files['Metadata/Slic3r_PE_model.config']);
+  const names = [...config.matchAll(/type="volume" key="name" value="([^"]*)"/g)].map(match => match[1]);
+  assert.deepEqual(names, ['Base', 'Charcoal']);
+  assert.ok(mesh.colors.every(rgb => rgb === 0x292631));
 });
 
 test('PrusaSlicer 3MF rejects a print mesh built without material parts', async () => {

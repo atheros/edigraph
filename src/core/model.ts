@@ -164,10 +164,14 @@ type Delta = { x: number; y: number; before: Column; after: Column };
 type HistoryEntry = { columns: Delta[]; size: number; palette?: PaletteChange }
   | { id: string; before?: PrintFeature; after?: PrintFeature; size: 1 };
 
+type HistoryStep = HistoryEntry & { previousId: number; nextId: number };
+
 export class VoxelModel {
   private readonly chunks = new Map<string, Map<string, Cell>>();
-  private readonly past: HistoryEntry[] = [];
-  private readonly future: HistoryEntry[] = [];
+  private readonly past: HistoryStep[] = [];
+  private readonly future: HistoryStep[] = [];
+  private historyId = 0;
+  private nextHistoryId = 0;
   private readonly printFeatures = new Map<string, PrintFeature>();
   private readonly historyLimit: number;
   private swatches: readonly PaletteEntry[];
@@ -185,6 +189,8 @@ export class VoxelModel {
   }
 
   get canUndo() { return this.past.length > 0; }
+  /** Stable across undo/redo, unique even when a new edit replaces the redo branch. */
+  get historyState() { return this.stroke?.size ? -this.revision : this.historyId; }
   get canRedo() { return this.future.length > 0; }
   get palette() { return this.swatches; }
   get chunkKeys() { return [...this.chunks.keys()]; }
@@ -307,7 +313,9 @@ export class VoxelModel {
   }
 
   private record(entry: HistoryEntry) {
-    this.past.push(entry);
+    const previousId = this.historyId;
+    this.historyId = ++this.nextHistoryId;
+    this.past.push({ ...entry, previousId, nextId: this.historyId });
     this.pastSize += entry.size;
     this.future.length = 0;
     while (this.past.length > this.historyLimit || (this.pastSize > 120_000 && this.past.length > 1)) {
@@ -435,7 +443,7 @@ export class VoxelModel {
     }
   }
 
-  private replay(from: HistoryEntry[], to: HistoryEntry[], side: HistorySide, onPalette?: PaletteReplay) {
+  private replay(from: HistoryStep[], to: HistoryStep[], side: HistorySide, onPalette?: PaletteReplay) {
     this.finish();
     const changes = from.pop();
     const changed = new Set<string>();
@@ -451,6 +459,7 @@ export class VoxelModel {
       }
     } else this.storeFeature(changes.id, changes[side]);
     to.push(changes);
+    this.historyId = side === 'after' ? changes.nextId : changes.previousId;
     this.pastSize += changes.size * (side === 'after' ? 1 : -1);
     this.revision++;
     return changed;

@@ -3,6 +3,29 @@ import test from 'node:test';
 import { DEFAULT_PROFILE, VoxelModel, exampleProject, readProject, writeProject, type Project } from '../src/core/model.ts';
 import { column, green, red } from './fixtures.ts';
 
+test('history identifies the saved state after undo and redo, including branches and trimmed history', () => {
+  const model = new VoxelModel([], 1);
+  const start = model.historyState;
+  model.apply('deposit', { x: 0, y: 0, z: 0 }, green);
+  assert.notEqual(model.historyState, start);
+  model.finish();
+  const saved = model.historyState;
+  model.undo();
+  assert.equal(model.historyState, start);
+  model.redo();
+  assert.equal(model.historyState, saved);
+  model.addPaletteColor({ color: red, name: 'Red' });
+  const discarded = model.historyState;
+  model.undo();
+  assert.equal(model.historyState, saved);
+  model.apply('deposit', { x: 1, y: 0, z: 0 }, red);
+  model.finish();
+  assert.notEqual(model.historyState, discarded);
+  assert.equal(model.canRedo, false);
+  model.undo();
+  assert.equal(model.historyState, saved);
+});
+
 test('save writes UTF-8 project data with the edited voxels, palette, and applied print profile', () => {
   const model = new VoxelModel([column(-25, 2, green, 2)]);
   model.apply('paint', { x: -25, y: 2, z: 1 }, red);

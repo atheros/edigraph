@@ -54,6 +54,15 @@ test('one-layer colors replace backing material while the outer mesh and thicker
   close(parts!.reduce((sum, item) => sum + volume(item), 0), volume(after));
 });
 
+test('black top layers displace matching black base material without overlapping it', async () => {
+  const mesh = await buildPrintMesh([column(0, 0, profile.baseColor)], profile, undefined, true, [], true, 3);
+  const base = mesh.parts?.find(part => part.kind === 'base');
+  const relief = mesh.parts?.find(part => part.kind === 'voxels');
+  assert.ok(base && relief);
+  close(depthAt(relief, 1, 1), 0.6);
+  close(volume(base) + volume(relief), volume(mesh));
+});
+
 test('depth stops inside the relief and preserves its sides and bottom without a base', async () => {
   const cell: Cell = { x: 0, y: 0, runs: [{ count: 2, color: green }, { count: 1, color: gold }] };
   const mesh = await buildPrintMesh([cell], { ...profile, baseEnabled: false }, undefined, true, [], true, 4);

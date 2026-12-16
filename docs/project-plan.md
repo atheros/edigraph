@@ -89,8 +89,8 @@ Compile an immutable document and its print profile to a validated, indexed tria
 | --- | --- |
 | Binary STL | Triangle geometry with coordinates written in millimeters or converted to inches. Set the same unit on import. [STL format](https://www.loc.gov/preservation/digital/formats/fdd/fdd000505.shtml) |
 | Basic 3MF | An exterior mesh with explicit millimeter units and solid sRGB color on each exposed triangle. Slicer support for face colors varies. [3MF specifications](https://3mf.io/spec/) · [Slicer compatibility](https://3mf.io/compatibility-matrix/) |
-| Multi Part 3MF | One assembled object with a named watertight volume per color for manual filament assignment in slicers such as PrusaSlicer. |
-| Multi Extruder 3MF | One assembled object with a filament color assigned to each part. |
+| Multi Part 3MF | One assembly with a separate `Base` volume and a watertight volume per voxel color for manual filament assignment in slicers such as PrusaSlicer. |
+| Multi Extruder 3MF | One assembly with a filament slot per voxel color. The included `Base` has its own pure black (`#000000`) slot even when the relief also uses black. |
 
 The Export menu opens a dialog for 3MF or binary STL. Both dialogs let the user include the base, the voxel relief, and individual magnet holes and keychain loops. All available features start selected. Removing the base excludes its attachments. The 3MF dialog selects a profile, and the STL dialog selects the coordinate units.
 

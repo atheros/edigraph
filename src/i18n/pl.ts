@@ -1,7 +1,7 @@
 import type { MessageKey } from './translate.ts';
 
 export const pl = {
-  'app.autosaveFailed': 'Nie udało się automatycznie zapisać projektu.',
+  'app.autosaveFailed': 'Nie udało się zapisać kopii odzyskiwania.',
   'app.closeFailed': 'Nie udało się zamknąć programu Edigraph.',
   'app.editWorkerStopped': 'Proces podglądu edycji przestał działać.',
   'app.errorDetails': '{message} {details}',
@@ -279,7 +279,23 @@ export const pl = {
   'project.saveBeforeQuit': 'Zapisać zmiany przed zakończeniem pracy?',
   'project.saveChanges': 'Zapisać zmiany?',
   'project.saved': 'Zapisano',
-  'project.saveShortcut': 'Zapisz projekt (Ctrl+S)',
+  'app.projectChanged': 'Plik został zmieniony lub jest niedostępny. Użyj opcji „Zapisz jako”, aby zapisać zmiany w innym pliku.',
+  'project.saveShortcut': 'Zapisz projekt ({modifier}+S)',
+  'project.saveOptions': 'Opcje zapisu',
+  'project.saveAs': 'Zapisz jako…',
+  'project.noFile': 'Niezapisany',
+  'project.saving': 'Zapisywanie…',
+  'project.failed': 'Błąd zapisu',
+  'project.recovered': 'Odzyskany',
+  'project.recoverTitle': 'Odzyskać niezapisane zmiany?',
+  'project.recoverDetail': 'Znaleziono niezapisane zmiany w projekcie „{name}”. Możesz odzyskać je jako osobną kopię lub trwale odrzucić.',
+  'project.recover': 'Odzyskaj',
+  'project.cachedTitle': 'Otworzyć zapamiętaną kopię?',
+  'project.cachedDetail': 'Nie można bezpośrednio otworzyć pliku „{name}”. Zapamiętana kopia może być nieaktualna. Zapisz ją jako osobny plik, aby zachować zmiany.',
+  'project.openCopy': 'Otwórz kopię',
+  'project.downloadTitle': 'Czy pobieranie się zakończyło?',
+  'project.downloadDetail': 'Przed usunięciem kopii odzyskiwania sprawdź, czy plik „{name}” został pobrany. Anuluj, aby zachować niezapisane zmiany.',
+  'project.downloadConfirm': 'Pobrano',
   'project.unsaved': 'Projekt „{name}” ma niezapisane zmiany.',
   'project.untitled': 'Bez tytułu',
 

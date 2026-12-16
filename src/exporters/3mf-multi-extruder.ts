@@ -1,17 +1,15 @@
 import { DiagnosticError } from '../core/diagnostics.ts';
 import type { PaletteEntry } from '../core/model.ts';
 import type { PrintMesh } from '../core/print.ts';
-import { escapeXml, hexColor, modelStart, package3mf, writeMesh } from './3mf-package.ts';
+import { escapeXml, materialParts, modelStart, package3mf, writeMesh } from './3mf-package.ts';
 
 export function write3mfMultiExtruder(mesh: PrintMesh, title: string, palette: readonly PaletteEntry[] = []): Uint8Array<ArrayBuffer> {
-  const parts = mesh.parts;
-  if (!parts?.length) throw new DiagnosticError('diagnostic.exportNoParts');
+  const parts = materialParts(mesh, palette);
   if (parts.length > 64) throw new DiagnosticError('diagnostic.exportFilamentLimit');
 
   const assemblyId = parts.length + 1;
   const escapedTitle = escapeXml(title);
-  const names = new Map(palette.map(({ color, name }) => [color.toUpperCase(), name]));
-  const colors = parts.map(part => hexColor(part.color));
+  const colors = parts.map(part => part.color);
   const xml = modelStart(title, 'multi-extruder');
   const config = ['<?xml version="1.0" encoding="UTF-8"?><config>', `<object id="${assemblyId}">`,
     `<metadata key="name" value="${escapedTitle}"/>`, '<metadata key="extruder" value="1"/>'];
@@ -19,8 +17,7 @@ export function write3mfMultiExtruder(mesh: PrintMesh, title: string, palette: r
 
   for (const [index, part] of parts.entries()) {
     const slot = index + 1;
-    const color = colors[index];
-    const name = escapeXml(names.get(color) || color);
+    const name = part.name;
     components.push(`<component objectid="${slot}"/>`);
     xml.push(`<object id="${slot}" type="model" name="${name}">`);
     writeMesh(xml, part.positions, part.indices, mesh.min);

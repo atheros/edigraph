@@ -46,6 +46,16 @@ input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-o
 .profile-name { min-width: 0; border: 0; border-radius: 0; background: transparent; outline-offset: -2px; }
 .zoom-label { display: flex; gap: .6ch; }
 .save-state { display: flex; align-items: center; white-space: nowrap; }
+.topbar .save-state.failed { color: var(--error-ink, var(--ink)); }
+.topbar .save-state.failed .save-dot { background: currentColor; }
+.app .topbar .save-control .save-trigger { width: 23px; }
+.save-menu { min-width: 220px; width: max-content; }
+.save-menu button { display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 20px; padding: 10px; border-radius: calc(var(--pop-radius) - 4px); }
+.save-menu button:hover, .save-menu button:focus-visible { background: var(--pop-hover); }
+.save-menu kbd { color: var(--muted); font: 11px var(--font-mono); }
+@media (max-width: 1280px) {
+  .save-state .save-label { display: none; }
+}
 .icon-button { display: inline-flex; align-items: center; justify-content: center; flex: none; }
 .export-button { display: flex; align-items: center; white-space: nowrap; }
 

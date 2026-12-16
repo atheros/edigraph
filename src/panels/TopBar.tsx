@@ -1,6 +1,7 @@
 import { useLanguage } from '../i18n/LanguageProvider.tsx';
 import type { ReactNode } from 'react';
-import { IconArrowBackUp, IconArrowForwardUp, IconDeviceFloppy, IconFilePlus, IconFolderOpen } from '@tabler/icons-react';
+import { IconArrowBackUp, IconArrowForwardUp, IconFilePlus, IconFolderOpen } from '@tabler/icons-react';
+import { SaveIndicator, SaveMenu, type SaveState } from './SaveMenu.tsx';
 import { IconButton } from '../components/IconButton.tsx';
 import type { Appearance } from '../appearance.ts';
 import { useTheme } from '../ThemeContext.ts';
@@ -8,15 +9,9 @@ import { ExportMenu, type ExportMenuProps } from './ExportMenu.tsx';
 import { SettingsDialog } from './SettingsDialog.tsx';
 import type { DesktopMcpSettings } from '../useDesktopMcp.ts';
 
-function SaveState({ saved }: { saved: boolean }) {
-  const { t } = useLanguage();
-  if (saved) return <span className="save-state saved"><span className="save-dot" aria-hidden="true" />{t('project.saved')}</span>;
-  return <span className="save-state"><span className="save-dot" aria-hidden="true" />{t('project.edited')}</span>;
-}
-
 export function TopBar(props: {
-  name: string; onRename: (name: string) => void; saved: boolean;
-  onNew: () => void; onOpen: () => void; onSave: () => void;
+  name: string; onRename: (name: string) => void; saveState: SaveState; path?: string; busy: boolean;
+  onNew: () => void; onOpen: () => void; onSave: (saveAs: boolean) => void;
   canUndo: boolean; canRedo: boolean; onUndo: () => void; onRedo: () => void;
   exportMenu: ExportMenuProps;
   appearance: Appearance; onAppearance: (appearance: Appearance) => void;
@@ -38,7 +33,7 @@ export function TopBar(props: {
         <span className="crumb-separator" aria-hidden="true">/</span>
         <input className="project-name" aria-label={t('project.name')} value={props.name} size={Math.max(8, props.name.length + 1)}
           onChange={event => props.onRename(event.target.value)} />
-        <SaveState saved={props.saved} />
+        <SaveIndicator state={props.saveState} path={props.path} />
       </div>
     </div>
     {centerControls}
@@ -46,7 +41,7 @@ export function TopBar(props: {
       <div className="file-actions">
         <IconButton label={t('project.new')} onClick={props.onNew}><IconFilePlus size={18} /></IconButton>
         <IconButton label={t('project.openShortcut')} onClick={props.onOpen}><IconFolderOpen size={18} /></IconButton>
-        <IconButton label={t('project.saveShortcut')} onClick={props.onSave}><IconDeviceFloppy size={18} /></IconButton>
+        <SaveMenu onSave={props.onSave} busy={props.busy} />
       </div>
       <div className="history-actions">
         <IconButton label={t('edit.undo')} onClick={props.onUndo} disabled={!props.canUndo}><IconArrowBackUp size={18} /></IconButton>

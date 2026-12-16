@@ -45,7 +45,7 @@ async function captureThemes(browser: Browser, url: string, staging: string) {
   const settings = page.getByRole('button', { name: 'Settings', exact: true });
   const camera = page.getByRole('group', { name: 'Workspace camera', exact: true });
   const ready = page.locator('.preview-state.ready').filter({ hasText: 'Print-ready' });
-  const saved = page.locator('.save-state.saved');
+  const unsaved = page.locator('.save-state.unsaved');
 
   try {
     await page.goto(url);
@@ -83,7 +83,7 @@ async function captureThemes(browser: Browser, url: string, staging: string) {
       await page.mouse.wheel(0, -18);
       await page.mouse.move(3, 3);
       await ready.waitFor();
-      await saved.waitFor({ state: 'attached' });
+      await unsaved.waitFor({ state: 'attached' });
       await page.evaluate(async () => {
         if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
         await document.fonts.ready;

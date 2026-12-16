@@ -18,7 +18,7 @@ import type { DisplayMesh } from './core/edit-mesh.ts';
 import { listExportFeatures, type ExportOptions } from './exporters/export.ts';
 import { IMAGE_FORMATS, inspectImageMap, type DesktopImageFormat } from './exporters/image.ts';
 import type { BackingOutline, PrintMesh } from './core/print.ts';
-import { openNativeProject, saveBytes } from './files.ts';
+import { canPickProject, openProject, readBrowserProject, readDesktopProject, saveBytes, saveProjectFile, type ProjectFile } from './files.ts';
 import type { PrintJob, PrintResult } from './mcp-desktop.ts';
 import { projectFromModel } from './mcp-project.ts';
 import { PrintPanel } from './panels/PrintPanel.tsx';
@@ -31,13 +31,15 @@ import { ToolDock, toolForKey } from './panels/ToolDock.tsx';
 import { TopBar } from './panels/TopBar.tsx';
 import { ModelPicker } from './panels/ModelPicker.tsx';
 import { UnsavedProjectDialog } from './panels/UnsavedProjectDialog.tsx';
+import { ProjectChoiceDialog, type ProjectChoice } from './panels/ProjectChoiceDialog.tsx';
+import type { SaveState } from './panels/SaveMenu.tsx';
 import { WelcomeDialog } from './panels/WelcomeDialog.tsx';
 import { ViewControls } from './panels/ViewControls.tsx';
 import { Workspace } from './panels/Workspace.tsx';
 import { readReferenceImage, type ReferenceImage } from './referenceImage.ts';
 import { projectThumbnail } from './projectThumbnail.ts';
 import { listRecentProjects, readRecentProject, rememberRecentProject, type RecentProject } from './recentProjects.ts';
-import { AUTOSAVE_DELAY, clearRecovery, readRecovery, writeRecovery } from './projectRecovery.ts';
+import { AUTOSAVE_DELAY, MAX_RECOVERY_DELAY, clearRecovery, readRecovery, writeRecovery, type Recovery } from './projectRecovery.ts';
 import { ThemeContext } from './ThemeContext.ts';
 import { useVoxelSelection } from './useVoxelSelection.ts';
 import { usePrintFeatures } from './usePrintFeatures.ts';
@@ -47,6 +49,7 @@ import type { EditReply, EditRequest } from './workers/edit.worker.ts';
 import type { PrintReply, PrintRequest } from './workers/print.worker.ts';
 
 const emptyMeshes = new Map<string, DisplayMesh>();
+const projectSaved = message('app.projectSaved');
 type ProjectAction = 'new' | 'open' | 'quit';
 type AppStage = 'starting' | 'welcome' | 'picker' | 'editor';
 
@@ -95,8 +98,17 @@ export function App() {
   const [projectAction, setProjectAction] = useState<ProjectAction | null>(null);
   const [dialogError, setDialogError] = useState<UiMessage>();
   const [filePending, setFilePending] = useState(false);
+  const [file, setFile] = useState<ProjectFile>();
+  const [saving, setSaving] = useState(false);
+  const [failedKey, setFailedKey] = useState<string>();
+  const [downloaded, setDownloaded] = useState(false);
+  const [recovered, setRecovered] = useState(false);
+  const [recoverySource, setRecoverySource] = useState<string>();
+  const [startupRecovery, setStartupRecovery] = useState<Recovery>();
+  const [choice, setChoice] = useState<ProjectChoice>();
   const fileBusy = useRef(false);
   const autosaveTimer = useRef<number | undefined>(undefined);
+  const recoveryDue = useRef<number | undefined>(undefined);
   const recoveryExists = useRef(false);
   const recoveryCleanup = useRef<Promise<void> | undefined>(undefined);
   const [revision, setRevision] = useState(0);
@@ -138,9 +150,24 @@ export function App() {
   const backingKey = JSON.stringify([generation.current, voxelRevision, profile.pitch, profile.baseOffset,
     profile.baseOuter, profile.baseInner, profile.reliefOuter, profile.reliefInner]);
   // Saved state: the document is clean while it matches what was last saved or loaded.
-  const documentKey = JSON.stringify([buildKey, name, profile.name, profile.colorMode, magnetDefaults, keychainDefaults, swatches]);
+  const documentKey = JSON.stringify([generation.current, model.current.historyState, name, profile, swatches]);
+  const latestKey = useRef(documentKey);
+  useLayoutEffect(() => { latestKey.current = documentKey; }, [documentKey]);
   const [savedKey, setSavedKey] = useState(documentKey);
   const dirty = hasProject && savedKey !== documentKey;
+  useEffect(() => {
+    if (status !== projectSaved) return;
+    if (dirty) { setStatus(undefined); return; }
+    const timer = window.setTimeout(() => setStatus(current => current === projectSaved ? undefined : current), 2500);
+    return () => window.clearTimeout(timer);
+  }, [status, dirty, savedKey]);
+  let saveState: SaveState = 'unsaved';
+  if (downloaded) saveState = 'downloaded';
+  if (file) saveState = 'saved';
+  if (dirty) saveState = 'edited';
+  if (recovered) saveState = 'recovered';
+  if (failedKey === documentKey) saveState = 'failed';
+  if (saving) saveState = 'saving';
   const markClean = useRef(false);
   useLayoutEffect(() => {
     if (!markClean.current) return;
@@ -156,12 +183,11 @@ export function App() {
 
   useEffect(() => {
     let active = true;
-    void readRecovery().then(project => {
+    void readRecovery().then(snapshot => {
       if (!active) return;
-      if (project) {
+      if (snapshot) {
         recoveryExists.current = true;
-        replaceProject(project, true);
-        setStatus(message('app.projectRecovered'));
+        setStartupRecovery(snapshot);
       } else {
         setStage(hasCompletedWelcome() ? 'picker' : 'welcome');
       }
@@ -175,6 +201,7 @@ export function App() {
 
   function discardRecovery() {
     window.clearTimeout(autosaveTimer.current);
+    recoveryDue.current = undefined;
     if (recoveryExists.current) {
       recoveryExists.current = false;
       recoveryCleanup.current = clearRecovery().catch(error => {
@@ -190,19 +217,19 @@ export function App() {
       void discardRecovery()?.catch(error => setStatus(describeError(message('app.recoveryClearFailed'), error)));
       return;
     }
-    let active = true;
+    const now = performance.now();
+    recoveryDue.current ??= now + MAX_RECOVERY_DELAY;
     const timer = window.setTimeout(() => {
+      recoveryDue.current = undefined;
       recoveryExists.current = true;
-      void writeRecovery(projectSnapshot()).catch(error => {
-        if (active) setStatus(describeError(message('app.autosaveFailed'), error));
-      });
-    }, AUTOSAVE_DELAY);
+      void writeRecovery(projectSnapshot(), file?.path ?? recoverySource)
+        .catch(error => setStatus(describeError(message('app.autosaveFailed'), error)));
+    }, Math.min(AUTOSAVE_DELAY, recoveryDue.current - now));
     autosaveTimer.current = timer;
     return () => {
-      active = false;
       window.clearTimeout(timer);
     };
-  }, [dirty, documentKey]);
+  }, [dirty, documentKey, file, recoverySource]);
 
   useLayoutEffect(() => {
     if (!dirty || isTauri()) return;
@@ -345,7 +372,7 @@ export function App() {
     return () => window.clearTimeout(handle);
   }, [buildKey]);
 
-  function replaceProject(project: Project, recovered = false) {
+  function replaceProject(project: Project, opened?: ProjectFile, recovery?: Recovery) {
     selection.clear();
     attachments.reset();
     if (isFeatureTool(tool)) setTool('cursor');
@@ -357,6 +384,11 @@ export function App() {
     drawingStroke.current = false;
     model.current = new VoxelModel(project.cells, undefined, project.features, paletteEntries(project.palette, project.paletteNames));
     setName(project.name);
+    setFile(opened);
+    setRecovered(Boolean(recovery));
+    setRecoverySource(recovery?.source);
+    setFailedKey(undefined);
+    setDownloaded(false);
     setProfile(project.profile);
     setSlots([project.palette[0] ?? DEFAULT_PALETTE[0], project.palette[1] ?? DEFAULT_PALETTE[1]]);
     setActiveLayer(null);
@@ -373,7 +405,7 @@ export function App() {
     setHasProject(true);
     setStage('editor');
     settings.current = { ...settings.current, profile: project.profile, activeLayer: null };
-    markClean.current = !recovered;
+    markClean.current = !recovery;
     sendMeshes(model.current.chunkKeys, true);
   }
 
@@ -513,32 +545,67 @@ export function App() {
       setFilePending(false);
     }
   }
-  async function recordProject(path: string, project: Project, text: string) {
+  async function recordProject(path: string, project: Project, text: string, opened?: ProjectFile) {
     try {
       const filename = path.split(/[\\/]/).at(-1) || path;
-      const entry = { id: path, name: project.name || t('project.untitled'), filename, thumbnail: projectThumbnail(project.cells) };
+      const handle = opened?.kind === 'browser' ? opened.handle : undefined;
+      const entry = { id: path, name: project.name || t('project.untitled'), filename, handle, thumbnail: projectThumbnail(project.cells) };
       setRecent(await rememberRecentProject(entry, text));
     } catch { /* A project can still be opened or saved when recent history is unavailable. */ }
   }
-  async function saveProject(inDialog = false) {
+  function askChoice(kind: ProjectChoice['kind'], name: string) {
+    return new Promise<boolean>(resolve => setChoice({ kind, name, answer: result => {
+      setChoice(undefined);
+      resolve(result);
+    } }));
+  }
+  async function saveProject(saveAs = false, inDialog = false) {
+    if (!saveAs && file && !dirty) return true;
     return projectFileOperation(async () => {
-      const project = projectSnapshot();
-      const bytes = writeProject(project);
-      const path = await saveBytes(bytes, `${safeName(name)}.edigraph`, 'application/json');
-      if (path === null) return false;
+      setSaving(true);
       try {
-        await discardRecovery();
+        return await writeDocument(saveAs, inDialog);
       } catch (error) {
-        const issue = describeError(message('app.savedRecoveryClearFailed'), error);
-        if (inDialog) setDialogError(issue);
-        else setStatus(issue);
-        return false;
+        setFailedKey(documentKey);
+        const reason = error instanceof Error ? error.message : error;
+        if (reason === 'project-changed') {
+          if (inDialog) setDialogError(message('app.projectChanged'));
+          else setStatus(message('app.projectChanged'));
+          return false;
+        }
+        throw error;
+      } finally {
+        setSaving(false);
       }
-      setSavedKey(documentKey);
-      setStatus(message('app.projectSaved'));
-      await recordProject(path, project, new TextDecoder().decode(bytes));
-      return true;
     }, message('app.saveFailed'), inDialog);
+  }
+  async function writeDocument(saveAs: boolean, inDialog: boolean) {
+    const project = projectSnapshot();
+    const bytes = writeProject(project);
+    const result = await saveProjectFile(bytes, `${safeName(name)}.edigraph`, file, saveAs, t('project.fileType'));
+    if (!result) return false;
+    if ('download' in result && !await askChoice('download', result.download)) return false;
+    const target = 'file' in result ? result.file : undefined;
+    const path = 'file' in result ? result.file.path : result.download;
+    setFile(target);
+    setRecovered(false);
+    setRecoverySource(undefined);
+    setFailedKey(undefined);
+    setDownloaded('download' in result);
+    setSavedKey(documentKey);
+    setStatus(projectSaved);
+    await recordProject(path, project, new TextDecoder().decode(bytes), target);
+    // Editing remains possible while an asynchronous write is completing.
+    if (latestKey.current !== documentKey) return false;
+    try {
+      await discardRecovery();
+    } catch (error) {
+      const issue = describeError(message('app.savedRecoveryClearFailed'), error);
+      if (inDialog) setDialogError(issue);
+      else setStatus(issue);
+      return false;
+    }
+    return latestKey.current === documentKey;
   }
   function continueWelcome() {
     translations.selectLanguage(translations.language);
@@ -560,6 +627,10 @@ export function App() {
   }
   function requestProjectAction(action: ProjectAction) {
     if (fileBusy.current || projectAction === action) return;
+    if (stage === 'starting') {
+      if (action === 'quit') void getCurrentWindow().destroy();
+      return;
+    }
     if (!dirty) performProjectAction(action);
     else {
       setDialogError(undefined);
@@ -567,7 +638,7 @@ export function App() {
     }
   }
   async function saveBeforeProjectAction() {
-    if (projectAction && await saveProject(true)) performProjectAction(projectAction);
+    if (projectAction && await saveProject(false, true)) performProjectAction(projectAction);
   }
   function runMcpPrint(job: (ticket: number) => PrintJob, signal: AbortSignal): Promise<PrintResult> {
     return new Promise((resolve, reject) => {
@@ -605,11 +676,14 @@ export function App() {
     },
     inspect: requireMcpProject,
     async markSaved(key) {
-      if (key !== documentKey || fileBusy.current) return;
+      // The MCP tool writes a new copy. It never updates an existing editor file.
+      if (file || key !== documentKey || fileBusy.current) return;
       const saved = await projectFileOperation(async () => {
         await discardRecovery();
+        setRecovered(false);
+        setFailedKey(undefined);
         setSavedKey(key);
-        setStatus(message('app.projectSaved'));
+        setStatus(projectSaved);
         return true;
       }, message('app.savedRecoveryClearFailed'), false);
       if (!saved) throw new Error(t('app.savedRecoveryClearFailed'));
@@ -662,18 +736,18 @@ export function App() {
       replaceProject(project);
     }, message('app.openFailed'), true);
   }
-  async function loadProjectFile(path: string, text: string) {
+  async function loadProjectFile(path: string, text: string, opened?: ProjectFile) {
     const project = readProject(text);
     await discardRecovery();
-    replaceProject(project);
-    await recordProject(path, project, text);
+    replaceProject(project, opened);
+    await recordProject(path, project, text, opened);
   }
   async function browseProject() {
     if (fileBusy.current) return;
-    if (!isTauri()) { fileInput.current?.click(); return; }
+    if (!canPickProject()) { fileInput.current?.click(); return; }
     await projectFileOperation(async () => {
-      const file = await openNativeProject(t('project.fileType'));
-      if (file) await loadProjectFile(file.path, file.text);
+      const opened = await openProject(t('project.fileType'));
+      if (opened) await loadProjectFile(opened.file.path, opened.text, opened.file);
     }, message('app.openFailed'), stage === 'picker');
   }
   async function readFile(event: ChangeEvent<HTMLInputElement>) {
@@ -686,9 +760,40 @@ export function App() {
   }
   async function openRecentProject(entry: RecentProject) {
     await projectFileOperation(async () => {
+      if (isTauri() || entry.handle) {
+        try {
+          const opened = entry.handle ? await readBrowserProject(entry.handle) : await readDesktopProject(entry.id);
+          await loadProjectFile(opened.file.path, opened.text, opened.file);
+          return;
+        } catch (error) {
+          if (error === 'choose-project') {
+            // Older versions only stored the path in IndexedDB. Ask for access once.
+            const opened = await openProject(t('project.fileType'), entry.id);
+            if (opened) await loadProjectFile(opened.file.path, opened.text, opened.file);
+            return;
+          }
+        }
+      }
+      if (!await askChoice('cached', entry.filename)) return;
       const text = await readRecentProject(entry.id);
-      await loadProjectFile(entry.id, text);
+      const project = readProject(text);
+      await discardRecovery();
+      replaceProject(project, undefined, { project, source: entry.id });
     }, message('app.recentFailed'), true);
+  }
+  function resolveRecovery(restore: boolean) {
+    if (!startupRecovery) return;
+    if (restore) {
+      replaceProject(startupRecovery.project, undefined, startupRecovery);
+      setStartupRecovery(undefined);
+      setStatus(message('app.projectRecovered'));
+      return;
+    }
+    void projectFileOperation(async () => {
+      await discardRecovery();
+      setStartupRecovery(undefined);
+      setStage(hasCompletedWelcome() ? 'picker' : 'welcome');
+    }, message('app.recoveryClearFailed'), true);
   }
   async function loadReference(file: File) {
     const request = ++referenceRequest.current;
@@ -737,16 +842,23 @@ export function App() {
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (event.defaultPrevented || stage !== 'editor' || projectAction || fileBusy.current) return;
-      if (event.target instanceof HTMLElement && (event.target.matches('input,select,textarea') || event.target.isContentEditable)) return;
+      if (event.defaultPrevented || stage !== 'editor' || projectAction) return;
       const key = event.key.toLowerCase();
+      if ((event.ctrlKey || event.metaKey) && key === 's' && !event.altKey) {
+        event.preventDefault();
+        if (!event.repeat && !fileBusy.current && !drawingStroke.current && !document.querySelector('dialog[open]')) {
+          void saveProject(event.shiftKey);
+        }
+        return;
+      }
+      if (fileBusy.current) return;
+      if (event.target instanceof HTMLElement && (event.target.matches('input,select,textarea') || event.target.isContentEditable)) return;
       if (event.ctrlKey || event.metaKey) {
         if (key === 'z' || key === 'y') {
           event.preventDefault();
           if (event.shiftKey || key === 'y') redo();
           else undo();
         }
-        if (key === 's') { event.preventDefault(); void saveProject(); }
         if (key === 'o') { event.preventDefault(); requestProjectAction('open'); }
         if ((key === 'c' || key === 'x') && selection.count && !selection.pasting) {
           event.preventDefault();
@@ -830,8 +942,8 @@ export function App() {
       event.dataTransfer.dropEffect = 'none';
     }}
     onDrop={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }}>
-    <TopBar name={name} onRename={setName} saved={!dirty}
-      onNew={() => requestProjectAction('new')} onOpen={() => requestProjectAction('open')} onSave={() => void saveProject()}
+    <TopBar name={name} onRename={setName} saveState={saveState} path={file?.path} busy={filePending}
+      onNew={() => requestProjectAction('new')} onOpen={() => requestProjectAction('open')} onSave={as => void saveProject(as)}
       canUndo={model.current.canUndo || selection.pasting} canRedo={model.current.canRedo} onUndo={undo} onRedo={redo}
       exportMenu={{
         features: listExportFeatures(Boolean(bounds), profile, model.current.features()), exporting, onExport: exportFile,
@@ -863,7 +975,12 @@ export function App() {
   if (!hasProject) editor = <main className="startup-background" />;
 
   let dialog = null;
-  if (projectAction) {
+  if (choice) {
+    dialog = <ProjectChoiceDialog {...choice} />;
+  } else if (startupRecovery) {
+    dialog = <ProjectChoiceDialog kind="recovery" name={startupRecovery.source || startupRecovery.project.name || t('project.untitled')}
+      busy={filePending} error={renderMessage(dialogError, translations)} answer={resolveRecovery} />;
+  } else if (projectAction) {
     dialog = <UnsavedProjectDialog name={name} quitting={projectAction === 'quit'} busy={filePending} error={renderMessage(dialogError, translations)}
       onCancel={() => setProjectAction(null)} onDiscard={() => performProjectAction(projectAction)}
       onSave={() => void saveBeforeProjectAction()} />;

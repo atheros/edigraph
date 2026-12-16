@@ -8,7 +8,7 @@ type MeshGeometry = {
   positions: Float64Array;
   indices: Uint32Array;
 };
-export type PrintPart = MeshGeometry & { color: number };
+export type PrintPart = MeshGeometry & { kind: 'base' | 'voxels'; color: number };
 export type BackingOutline = { origin: [number, number]; contours: Vec2[][] };
 export type PrintMesh = MeshGeometry & {
   colors: Uint32Array;
@@ -133,7 +133,9 @@ export async function buildPrintMesh(cells: readonly Cell[], profile: Profile, w
   const sections = new Set<CrossSection>();
   const bodies: Manifold[] = [];
   const colorsById = new Map<number, number>();
-  const bodiesByColor = new Map<number, Manifold[]>();
+  // The base remains independently assignable even when the relief uses its exact color.
+  const bodiesByMaterial = new Map<'base' | number, Manifold[]>();
+  const baseColor = Number.parseInt(profile.baseColor.slice(1), 16);
   const depthSlabs: { start: number; end: number; interior: CrossSection }[] = [];
   const extensionsByColor = new Map<number, Manifold[]>();
   const origin: [number, number] = [minX * pitch, minY * pitch];
@@ -182,18 +184,19 @@ export async function buildPrintMesh(cells: readonly Cell[], profile: Profile, w
 
   function readParts() {
     const parts: PrintPart[] = [];
-    for (const [color, members] of bodiesByColor) {
+    for (const [material, members] of bodiesByMaterial) {
       const part = Manifold.union(members);
       try {
-        const cuts = [...extensionsByColor].flatMap(([ink, extensions]) => ink === color ? [] : extensions);
-        const fills = extensionsByColor.get(color) ?? [];
+        const cuts = [...extensionsByColor].flatMap(([ink, extensions]) => ink === material ? [] : extensions);
+        const fills = material === 'base' ? [] : extensionsByColor.get(material) ?? [];
         const cut = cuts.length ? Manifold.difference([part, ...cuts]) : part;
         try {
           const filled = fills.length ? Manifold.union([cut, ...fills]) : cut;
           try {
             if (cut !== part && filled.status() === 'NoError' && filled.isEmpty()) continue;
             const { positions, indices } = readSolid(filled);
-            parts.push({ color, positions, indices });
+            if (material === 'base') parts.push({ kind: 'base', color: baseColor, positions, indices });
+            else parts.push({ kind: 'voxels', color: material, positions, indices });
           } finally { if (filled !== cut) filled.delete(); }
         } finally { if (cut !== part) cut.delete(); }
       } finally { part.delete(); }
@@ -219,7 +222,7 @@ export async function buildPrintMesh(cells: readonly Cell[], profile: Profile, w
     return section;
   }
 
-  function addBody(section: CrossSection, start: number, end: number, color: Color) {
+  function addBody(section: CrossSection, start: number, end: number, color: Color | 'base') {
     if (section.isEmpty()) return;
     const extruded = section.extrude(end - start);
     try {
@@ -227,12 +230,12 @@ export async function buildPrintMesh(cells: readonly Cell[], profile: Profile, w
       try {
         const original = moved.asOriginal();
         bodies.push(original);
-        const rgb = Number.parseInt(color.slice(1), 16);
-        colorsById.set(original.originalID(), rgb);
+        const material = color === 'base' ? 'base' : Number.parseInt(color.slice(1), 16);
+        colorsById.set(original.originalID(), material === 'base' ? baseColor : material);
         if (includeParts) {
-          const part = bodiesByColor.get(rgb) ?? [];
+          const part = bodiesByMaterial.get(material) ?? [];
           part.push(original);
-          bodiesByColor.set(rgb, part);
+          bodiesByMaterial.set(material, part);
         }
       } finally { moved.delete(); }
     } finally { extruded.delete(); }
@@ -304,7 +307,7 @@ export async function buildPrintMesh(cells: readonly Cell[], profile: Profile, w
         if (slab !== footprint) release(slab);
         slab = cut;
       }
-      addBody(slab, start, end, profile.baseColor);
+      addBody(slab, start, end, 'base');
       rememberDepthSlab(slab, start, end);
       if (slab !== footprint) release(slab);
       start = end;

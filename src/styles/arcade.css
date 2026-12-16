@@ -64,7 +64,11 @@
   & .brand { font: 700 16px var(--font-mono); }
   & .crumb-separator { color: var(--muted); }
   & .project-name { color: var(--ink); padding: 4px 0; }
-  & .save-state { display: none; }
+  & .save-state { gap: 7px; color: var(--muted); font: 700 12px var(--font-mono); }
+  & .save-dot { width: 7px; height: 7px; background: var(--magenta); }
+  & .save-state.saved .save-dot { background: var(--cyan); }
+  & .save-control { gap: 3px; }
+  & .save-menu { font: 700 13px var(--font-mono); }
   & .topbar-actions { flex: 1; gap: 10px; }
   & .file-actions { gap: 10px; }
   & .history-actions { gap: 10px; margin-left: auto; }
