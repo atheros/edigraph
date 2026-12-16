@@ -49,6 +49,7 @@ import type { EditReply, EditRequest } from './workers/edit.worker.ts';
 import type { PrintReply, PrintRequest } from './workers/print.worker.ts';
 
 const emptyMeshes = new Map<string, DisplayMesh>();
+const defaultCameraMode: CameraMode = '3d';
 const projectSaved = message('app.projectSaved');
 type ProjectAction = 'new' | 'open' | 'quit';
 type AppStage = 'starting' | 'welcome' | 'picker' | 'editor';
@@ -119,7 +120,7 @@ export function App() {
   const [name, setName] = useState(initial.name);
   const [slots, setSlots] = useState<[Color, Color]>([initial.palette[0], initial.palette[1]]);
   const [tool, setTool] = useState<Tool>('deposit');
-  const [mode, setMode] = useState<CameraMode>('isometric');
+  const [mode, setMode] = useState<CameraMode>(defaultCameraMode);
   const [activeLayer, setActiveLayer] = useState<number | null>(null);
   const [grid, setGrid] = useState(true);
   const [orbitTool, setOrbitTool] = useState(false);
@@ -391,6 +392,7 @@ export function App() {
     setDownloaded(false);
     setProfile(project.profile);
     setSlots([project.palette[0] ?? DEFAULT_PALETTE[0], project.palette[1] ?? DEFAULT_PALETTE[1]]);
+    chooseCamera(defaultCameraMode);
     setActiveLayer(null);
     setBounds(model.current.bounds());
     setFull(emptyMeshes);
@@ -412,6 +414,11 @@ export function App() {
   function setSlot(index: number, color: Color) {
     setSlots(previous => index === 0 ? [color, previous[1]] : [previous[0], color]);
   }
+  function chooseCamera(next: CameraMode) {
+    setMode(next);
+    setOrbitTool(false);
+  }
+
   function chooseTool(next: Tool) {
     if (isFeatureTool(next) && !attachments.available) {
       setStatus(message(attachments.unavailableHint));
@@ -910,7 +917,7 @@ export function App() {
   }
   const scene = { model: model.current, bounds, profile, tool, appearance: appearanceKey };
   const viewControls = <ViewControls activeLayer={activeLayer} modelHeight={bounds?.height ?? 1} onActiveLayer={setActiveLayer}
-    mode={mode} onMode={next => { setMode(next); setOrbitTool(false); }} />;
+    mode={mode} onMode={chooseCamera} />;
   let dockOptions = null;
   let workspaceOptions = null;
   let properties;
